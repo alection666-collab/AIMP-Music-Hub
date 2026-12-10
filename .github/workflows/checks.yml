@@ -25,3 +25,19 @@ jobs:
       - name: Check browser JavaScript syntax
         run: |
           node -e "const fs=require('fs'); const html=fs.readFileSync('app/index.html','utf8'); const script=html.match(/<script>([\s\S]*?)<\/script>/)[1]; new Function(script);"
+
+  native-plugin-build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v4
+      - name: Check out AIMP SDK headers
+        uses: actions/checkout@v4
+        with:
+          repository: Exle/aimp-sdk
+          ref: main
+          path: sdk
+      - name: Configure x64 plugin
+        run: cmake -S native-plugin -B native-plugin/build -A x64 -DAIMP_SDK_DIR="${{ github.workspace }}/sdk/Sources/Cpp"
+      - name: Build native plugin
+        run: cmake --build native-plugin/build --config Release
