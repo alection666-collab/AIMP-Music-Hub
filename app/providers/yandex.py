@@ -2,7 +2,7 @@ import asyncio
 import subprocess
 import tempfile
 from pathlib import Path
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from app.config import YANDEX_MUSIC_TOKEN
 
@@ -84,6 +84,89 @@ class YandexProvider:
             return {"configured": True, "items": await self._run(do_search)}
         except Exception as exc:
             return {"configured": True, "items": [], "error": f"Ошибка Яндекс Музыки: {type(exc).__name__}"}
+
+    async def search_albums(self, query: str, limit: int = 30):
+        def search():
+            client = self._client()
+            result = client.search(query, type_="album")
+            albums = getattr(getattr(result, "albums", None), "results", None) or []
+            output = []
+            for album in albums[:limit]:
+                artists = getattr(album, "artists", None) or []
+                artist_names = ", ".join(getattr(a, "name", "") for a in artists) or "Неизвестный исполнитель"
+                uri = getattr(album, "cover_uri", None)
+                cover = "https://" + uri.replace("%%", "400x400") if uri else None
+                output.append({
+                    "id": str(getattr(album, "id", "")),
+                    "title": getattr(album, "title", "Без названия"),
+                    "artist": artist_names,
+                    "year": getattr(album, "year", None),
+                    "track_count": getattr(album, " track_count", None) or getattr(album, "track_count", None),
+                    "artwork_url": cover,
+                })
+            return output
+        return await self._run(search)
+
+    async def search_artists(self, query: str, limit: int = 30):
+        def search():
+            client = self._client()
+            result = client.search(query, type_="artist")
+            artists = getattr(getattr(result, "artists", None), "results", None) or []
+            output = []
+            for artist in artists[:limit]:
+                cover_uri = getattr(artist, "cover", None)
+                uri = getattr(cover_uri, "uri", None) if cover_uri else None
+                if not uri:
+                    uri = getattr(artist, "og_image", None)
+                cover = ("https://" + uri.replace("%%", "400x400").lstrip("/")) if uri else None
+                output.append({
+                    "id": str(getattr(artist, "id", "")),
+                    "name": getattr(artist, "name", "Неизвестный исполнитель"),
+                    "genres": getattr(artist, "genres", None) or [],
+                    "artwork_url": cover,
+                })
+            return output
+        return await self._run(search)
+
+    async def album_tracks(self, album_id: str, limit: int = 200):
+        def load():
+            client = self._client()
+            result = client.albums_with_tracks(int(album_id))
+            album = result[0] if isinstance(result, list) and result else result
+            if album is None:
+                return None
+            volumes = getattr(album, "volumes", None) or []
+            tracks = [track for volume in volumes for track in (volume or [])]
+            if not tracks:
+                tracks = self._items(getattr(album, "tracks", None))
+            return {
+                "album": {
+                    "id": str(getattr(album, "id", album_id)),
+                    "title": getattr(album, "title", "Без названия"),
+                    "artwork_url": ("https://" + album.cover_uri.replace("%%", "400x400")) if getattr(album, "cover_uri", None) else None,
+                },
+                "items": [self._track_data(track) for track in tracks[:limit]],
+            }
+        return await self._run(load)
+
+    async def artist_tracks(self, artist_id: str, limit: int = 100):
+        def load():
+            client = self._client()
+            artist_info = client.artists([int(artist_id)]) or []
+            artist = artist_info[0] if artist_info else None
+            result = client.artists_tracks(int(artist_id), page=0, page_size=min(limit, 100))
+            tracks = self._items(result)
+            if not tracks and result is not None:
+                tracks = self._items(getattr(result, "tracks", None))
+            return {
+                "artist": {
+                    "id": artist_id,
+                    "name": getattr(artist, "name", "Исполнитель"),
+                    "artwork_url": None,
+                },
+                "items": [self._track_data(track) for track in tracks[:limit]],
+            }
+        return await self._run(load)
 
     async def favorites(self, limit: int = 200):
         def load():
