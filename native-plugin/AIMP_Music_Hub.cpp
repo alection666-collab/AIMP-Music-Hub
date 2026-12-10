@@ -3,6 +3,8 @@
 #include <atomic>
 #include <cwchar>
 #include <new>
+#include <cstdio>
+#include <cstring>
 
 #include "apiPlugin.h"
 #include "apiMenu.h"
@@ -13,6 +15,36 @@ namespace {
 constexpr wchar_t kHubUrl[] = L"http://127.0.0.1:8765";
 constexpr wchar_t kMenuId[] = L"AIMP_MUSIC_HUB_OPEN";
 constexpr wchar_t kMenuCaption[] = L"AIMP Music Hub — открыть";
+
+void LogStage(const char* stage, HRESULT hr) {
+    char tempPath[MAX_PATH] = {};
+    const DWORD length = GetTempPathA(MAX_PATH, tempPath);
+    if (length == 0 || length >= MAX_PATH) return;
+    strcat_s(tempPath, "AIMP-Music-Hub-plugin.log");
+
+    HANDLE file = CreateFileA(tempPath, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return;
+
+    char line[320] = {};
+    const int count = sprintf_s(line, "%s: HRESULT=0x%08lX\\r\\n",
+                                stage, static_cast<unsigned long>(hr));
+    if (count > 0) {
+        DWORD written = 0;
+        WriteFile(file, line, static_cast<DWORD>(count), &written, nullptr);
+    }
+    CloseHandle(file);
+}
+
+void ResetLog() {
+    char tempPath[MAX_PATH] = {};
+    const DWORD length = GetTempPathA(MAX_PATH, tempPath);
+    if (length == 0 || length >= MAX_PATH) return;
+    strcat_s(tempPath, "AIMP-Music-Hub-plugin.log");
+    HANDLE file = CreateFileA(tempPath, GENERIC_WRITE, FILE_SHARE_READ,
+                              nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+}
 
 class MusicHubPlugin final : public IAIMPPlugin, public IAIMPActionEvent {
 public:
@@ -61,44 +93,98 @@ public:
     }
 
     HRESULT WINAPI Initialize(IAIMPCore* core) override {
-        if (!core) return E_INVALIDARG;
+        ResetLog();
+        LogStage("Initialize entered", S_OK);
+        if (!core) {
+            LogStage("Initialize: core is null", E_INVALIDARG);
+            return E_INVALIDARG;
+        }
         core_ = core;
         core_->AddRef();
+        LogStage("Core AddRef", S_OK);
 
         HRESULT hr = core_->QueryInterface(IID_IAIMPServiceMenuManager, reinterpret_cast<void**>(&menuManager_));
-        if (FAILED(hr) || !menuManager_) return hr;
+        LogStage("QueryInterface IID_IAIMPServiceMenuManager", hr);
+        if (FAILED(hr) || !menuManager_) {
+            LogStage(menuManager_ ? "Menu manager acquired" : "Menu manager pointer is null", hr);
+            return FAILED(hr) ? hr : E_NOINTERFACE;
+        }
 
         IAIMPMenuItem* parentMenu = nullptr;
         hr = menuManager_->GetBuiltIn(AIMP_MENUID_COMMON_UTILITIES, &parentMenu);
-        if (FAILED(hr) || !parentMenu) return hr;
+        LogStage("GetBuiltIn COMMON_UTILITIES", hr);
+        if (FAILED(hr) || !parentMenu) {
+            LogStage(parentMenu ? "Parent menu acquired" : "Parent menu pointer is null", hr);
+            return FAILED(hr) ? hr : E_NOINTERFACE;
+        }
 
         IAIMPString* menuId = nullptr;
         IAIMPString* caption = nullptr;
         hr = core_->CreateObject(IID_IAIMPString, reinterpret_cast<void**>(&menuId));
-        if (SUCCEEDED(hr)) hr = core_->CreateObject(IID_IAIMPString, reinterpret_cast<void**>(&caption));
-        if (SUCCEEDED(hr)) hr = menuId->SetData(const_cast<TChar*>(kMenuId), static_cast<int>(std::wcslen(kMenuId)));
-        if (SUCCEEDED(hr)) hr = caption->SetData(const_cast<TChar*>(kMenuCaption), static_cast<int>(std::wcslen(kMenuCaption)));
-        if (SUCCEEDED(hr)) hr = core_->CreateObject(IID_IAIMPMenuItem, reinterpret_cast<void**>(&menuItem_));
+        LogStage("CreateObject IAIMPString menuId", hr);
+        if (SUCCEEDED(hr) && !menuId) { hr = E_NOINTERFACE; LogStage("menuId pointer is null", hr); }
+        if (SUCCEEDED(hr)) {
+            hr = core_->CreateObject(IID_IAIMPString, reinterpret_cast<void**>(&caption));
+            LogStage("CreateObject IAIMPString caption", hr);
+            if (SUCCEEDED(hr) && !caption) { hr = E_NOINTERFACE; LogStage("caption pointer is null", hr); }
+        }
+        if (SUCCEEDED(hr)) {
+            hr = menuId->SetData(const_cast<TChar*>(kMenuId), static_cast<int>(std::wcslen(kMenuId)));
+            LogStage("menuId SetData", hr);
+        }
+        if (SUCCEEDED(hr)) {
+            hr = caption->SetData(const_cast<TChar*>(kMenuCaption), static_cast<int>(std::wcslen(kMenuCaption)));
+            LogStage("caption SetData", hr);
+        }
+        if (SUCCEEDED(hr)) {
+            hr = core_->CreateObject(IID_IAIMPMenuItem, reinterpret_cast<void**>(&menuItem_));
+            LogStage("CreateObject IAIMPMenuItem", hr);
+            if (SUCCEEDED(hr) && !menuItem_) { hr = E_NOINTERFACE; LogStage("menuItem pointer is null", hr); }
+        }
 
         if (SUCCEEDED(hr) && menuItem_) {
             hr = menuItem_->SetValueAsObject(AIMP_MENUITEM_PROPID_ID, menuId);
-            if (SUCCEEDED(hr)) hr = menuItem_->SetValueAsObject(AIMP_MENUITEM_PROPID_CAPTION, caption);
-            if (SUCCEEDED(hr)) hr = menuItem_->SetValueAsObject(
-                AIMP_MENUITEM_PROPID_EVENT,
-                static_cast<IUnknown*>(static_cast<IAIMPActionEvent*>(this)));
-            if (SUCCEEDED(hr)) hr = menuItem_->SetValueAsInt32(AIMP_MENUITEM_PROPID_CUSTOM, 1);
-            if (SUCCEEDED(hr)) hr = menuItem_->SetValueAsInt32(AIMP_MENUITEM_PROPID_ENABLED, 1);
-            if (SUCCEEDED(hr)) hr = menuItem_->SetValueAsObject(AIMP_MENUITEM_PROPID_PARENT, parentMenu);
-            if (SUCCEEDED(hr)) hr = core_->RegisterExtension(IID_IAIMPServiceMenuManager, menuItem_);
+            LogStage("Set menu item ID", hr);
+            if (SUCCEEDED(hr)) {
+                hr = menuItem_->SetValueAsObject(AIMP_MENUITEM_PROPID_CAPTION, caption);
+                LogStage("Set menu item CAPTION", hr);
+            }
+            if (SUCCEEDED(hr)) {
+                hr = menuItem_->SetValueAsObject(
+                    AIMP_MENUITEM_PROPID_EVENT,
+                    static_cast<IUnknown*>(static_cast<IAIMPActionEvent*>(this)));
+                LogStage("Set menu item EVENT", hr);
+            }
+            if (SUCCEEDED(hr)) {
+                hr = menuItem_->SetValueAsInt32(AIMP_MENUITEM_PROPID_CUSTOM, 1);
+                LogStage("Set menu item CUSTOM", hr);
+            }
+            if (SUCCEEDED(hr)) {
+                hr = menuItem_->SetValueAsInt32(AIMP_MENUITEM_PROPID_ENABLED, 1);
+                LogStage("Set menu item ENABLED", hr);
+            }
+            if (SUCCEEDED(hr)) {
+                hr = menuItem_->SetValueAsObject(AIMP_MENUITEM_PROPID_PARENT, parentMenu);
+                LogStage("Set menu item PARENT", hr);
+            }
+            if (SUCCEEDED(hr)) {
+                hr = core_->RegisterExtension(IID_IAIMPServiceMenuManager, menuItem_);
+                LogStage("RegisterExtension menu item", hr);
+            }
+        } else if (SUCCEEDED(hr)) {
+            hr = E_NOINTERFACE;
+            LogStage("Menu item unavailable before registration", hr);
         }
 
         if (caption) caption->Release();
         if (menuId) menuId->Release();
         parentMenu->Release();
+        LogStage("Initialize finished", hr);
         return hr;
     }
 
     HRESULT WINAPI Finalize() override {
+        LogStage("Finalize entered", S_OK);
         if (menuItem_) {
             if (core_) core_->UnregisterExtension(menuItem_);
             menuItem_->SetValueAsObject(AIMP_MENUITEM_PROPID_PARENT, nullptr);
