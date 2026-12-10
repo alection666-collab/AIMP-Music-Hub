@@ -156,10 +156,6 @@ public:
                 LogStage("Set menu item EVENT", hr);
             }
             if (SUCCEEDED(hr)) {
-                hr = menuItem_->SetValueAsInt32(AIMP_MENUITEM_PROPID_CUSTOM, 1);
-                LogStage("Set menu item CUSTOM", hr);
-            }
-            if (SUCCEEDED(hr)) {
                 hr = menuItem_->SetValueAsInt32(AIMP_MENUITEM_PROPID_ENABLED, 1);
                 LogStage("Set menu item ENABLED", hr);
             }
