@@ -220,12 +220,37 @@ class YandexProvider:
             client = self._client()
             result = client.users_likes_tracks()
             entries = self._items(result)[:limit]
+
+            # Resolve TrackShort entries in batches instead of making one
+            # network request per favorite. Keep the original playlist order.
+            ids = []
+            seen = set()
+            for entry in entries:
+                track = getattr(entry, "track", None) or entry
+                track_id = getattr(track, "id", None) or getattr(entry, "id", None)
+                if track_id is not None and str(track_id) not in seen:
+                    ids.append(str(track_id))
+                    seen.add(str(track_id))
+
+            resolved = {}
+            for offset in range(0, len(ids), 100):
+                batch = ids[offset:offset + 100]
+                for track in (client.tracks(batch) or []):
+                    track_id = getattr(track, "id", None)
+                    if track_id is not None:
+                        resolved[str(track_id)] = track
+
             tracks = []
             for entry in entries:
-                fetch = getattr(entry, "fetch_track", None)
-                track = fetch() if callable(fetch) else entry
-                if track is not None:
-                    tracks.append(self._track_data(track))
+                track = getattr(entry, "track", None) or entry
+                track_id = getattr(track, "id", None) or getattr(entry, "id", None)
+                full_track = resolved.get(str(track_id)) if track_id is not None else None
+                if full_track is None:
+                    # Compatibility fallback for unusual/incomplete API responses.
+                    fetch = getattr(entry, "fetch_track", None)
+                    full_track = fetch() if callable(fetch) else track
+                if full_track is not None:
+                    tracks.append(self._track_data(full_track))
             return tracks
         return await self._run(load)
 
