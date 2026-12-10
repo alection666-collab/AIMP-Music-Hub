@@ -2,13 +2,38 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
 
-from app.config import AIMP_PATH
+from app.config import AIMP_PATH, YANDEX_MUSIC_TOKEN
 from app.providers.yandex import YandexProvider
 
 BASE = Path(__file__).resolve().parent
-app = FastAPI(title="AIMP Music Hub", version="0.2.0")
+app = FastAPI(title="AIMP Music Hub", version="0.3.0")
 ym = YandexProvider()
+
+
+class PlaylistCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+
+
+class PlaylistTrackAdd(BaseModel):
+    track_id: str = Field(min_length=1, max_length=30)
+    album_id: str = Field(min_length=1, max_length=30)
+    at: int = Field(default=0, ge=0)
+
+
+def require_aimp():
+    if not AIMP_PATH:
+        raise HTTPException(status_code=409, detail="Не указан AIMP_PATH в .env.")
+    if not Path(AIMP_PATH).is_file():
+        raise HTTPException(status_code=404, detail="AIMP.exe не найден. Проверьте AIMP_PATH в .env.")
+
+
+def provider_error(exc: Exception):
+    return HTTPException(
+        status_code=502,
+        detail=f"Ошибка обращения к Яндекс Музыке ({type(exc).__name__}). Проверьте токен и доступ аккаунта.",
+    )
 
 
 @app.get("/api/health")
@@ -16,9 +41,10 @@ async def health():
     return {
         "ok": True,
         "app": "AIMP Music Hub",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "provider": "yandex",
-        "aimp_configured": bool(AIMP_PATH),
+        "yandex_configured": bool(YANDEX_MUSIC_TOKEN),
+        "aimp_configured": bool(AIMP_PATH and Path(AIMP_PATH).is_file()),
     }
 
 
@@ -30,27 +56,172 @@ async def search(
     return await ym.search_tracks(q, limit)
 
 
+@app.get("/api/library/favorites")
+async def favorites(limit: int = Query(200, ge=1, le=500)):
+    try:
+        return {"items": await ym.favorites(limit)}
+    except Exception as exc:
+        raise provider_error(exc)
+
+
+@app.post("/api/library/favorites/{track_id}")
+async def add_favorite(track_id: str):
+    if not track_id.isdigit():
+        raise HTTPException(status_code=400, detail="Некорректный ID трека.")
+    try:
+        if not await ym.set_favorite(track_id, True):
+            raise HTTPException(status_code=502, detail="Яндекс Музыка не подтвердила добавление в избранное.")
+        return {"ok": True, "liked": True}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise provider_error(exc)
+
+
+@app.delete("/api/library/favorites/{track_id}")
+async def remove_favorite(track_id: str):
+    if not track_id.isdigit():
+        raise HTTPException(status_code=400, detail="Некорректный ID трека.")
+    try:
+        if not await ym.set_favorite(track_id, False):
+            raise HTTPException(status_code=502, detail="Яндекс Музыка не подтвердила удаление из избранного.")
+        return {"ok": True, "liked": False}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise provider_error(exc)
+
+
+@app.get("/api/library/playlists")
+async def playlists(limit: int = Query(100, ge=1, le=300)):
+    try:
+        return {"items": await ym.playlists(limit)}
+    except Exception as exc:
+        raise provider_error(exc)
+
+
+@app.get("/api/library/playlists/{uid}/{kind}")
+async def playlist_tracks(
+    uid: str,
+    kind: str,
+    limit: int = Query(200, ge=1, le=500),
+):
+    if not uid.isdigit() or not kind.isdigit():
+        raise HTTPException(status_code=400, detail="Некорректный идентификатор плейлиста.")
+    try:
+        result = await ym.playlist_tracks(uid, kind, limit)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Плейлист не найден.")
+        return result
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise provider_error(exc)
+
+
+@app.post("/api/library/playlists")
+async def create_playlist(payload: PlaylistCreate):
+    try:
+        result = await ym.create_playlist(payload.title)
+        if result is None:
+            raise HTTPException(status_code=502, detail="Не удалось создать плейлист.")
+        return {"ok": True, "playlist": result}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise provider_error(exc)
+
+
+@app.post("/api/library/playlists/{uid}/{kind}/tracks")
+async def add_track_to_playlist(uid: str, kind: str, payload: PlaylistTrackAdd):
+    if not uid.isdigit() or not kind.isdigit() or not payload.track_id.isdigit() or not payload.album_id.isdigit():
+        raise HTTPException(status_code=400, detail="Некорректный ID пользователя, плейлиста, трека или альбома.")
+    try:
+        ok = await ym.add_track_to_playlist(uid, kind, payload.track_id, payload.album_id, payload.at)
+        if not ok:
+            raise HTTPException(status_code=502, detail="Яндекс Музыка не подтвердила добавление трека.")
+        return {"ok": True}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise provider_error(exc)
+
+
 @app.post("/api/play/{track_id}")
 async def play_track(track_id: str):
     if not track_id.isdigit():
-        raise HTTPException(status_code=400, detail="Некорректный ID трека")
-    if not AIMP_PATH:
-        raise HTTPException(
-            status_code=409,
-            detail="Не указан путь к AIMP.exe. Добавьте AIMP_PATH в .env и перезапустите модуль.",
-        )
+        raise HTTPException(status_code=400, detail="Некорректный ID трека.")
+    require_aimp()
     try:
         result = await ym.play_in_aimp(track_id, AIMP_PATH)
     except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="AIMP.exe не найден. Проверьте AIMP_PATH в .env.")
+        raise HTTPException(status_code=404, detail="AIMP.exe не найден.")
     except Exception as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Не удалось передать трек в AIMP ({type(exc).__name__}). Проверьте доступность трека и подписку.",
-        )
+        raise provider_error(exc)
     if not result.get("ok"):
-        raise HTTPException(status_code=502, detail=result.get("message", "Не удалось запустить воспроизведение"))
+        raise HTTPException(status_code=502, detail=result.get("message", "Не удалось запустить воспроизведение."))
     return result
+
+
+@app.post("/api/queue/{track_id}")
+async def queue_track(track_id: str):
+    if not track_id.isdigit():
+        raise HTTPException(status_code=400, detail="Некорректный ID трека.")
+    require_aimp()
+    try:
+        result = await ym.play_in_aimp(track_id, AIMP_PATH, mode="queue")
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="AIMP.exe не найден.")
+    except Exception as exc:
+        raise provider_error(exc)
+    if not result.get("ok"):
+        raise HTTPException(status_code=502, detail=result.get("message", "Не удалось добавить трек в очередь."))
+    return result
+
+
+@app.post("/api/library/playlists/{uid}/{kind}/play")
+async def play_playlist(uid: str, kind: str, limit: int = Query(100, ge=1, le=200)):
+    if not uid.isdigit() or not kind.isdigit():
+        raise HTTPException(status_code=400, detail="Некорректный идентификатор плейлиста.")
+    require_aimp()
+    try:
+        result = await ym.send_playlist_to_aimp(uid, kind, AIMP_PATH, mode="play", limit=limit)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="AIMP.exe не найден.")
+    except Exception as exc:
+        raise provider_error(exc)
+    if not result.get("ok"):
+        raise HTTPException(status_code=502, detail=result.get("message", "Не удалось передать плейлист в AIMP."))
+    return result
+
+
+@app.post("/api/library/playlists/{uid}/{kind}/queue")
+async def queue_playlist(uid: str, kind: str, limit: int = Query(100, ge=1, le=200)):
+    if not uid.isdigit() or not kind.isdigit():
+        raise HTTPException(status_code=400, detail="Некорректный идентификатор плейлиста.")
+    require_aimp()
+    try:
+        result = await ym.send_playlist_to_aimp(uid, kind, AIMP_PATH, mode="queue", limit=limit)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="AIMP.exe не найден.")
+    except Exception as exc:
+        raise provider_error(exc)
+    if not result.get("ok"):
+        raise HTTPException(status_code=502, detail=result.get("message", "Не удалось добавить плейлист в очередь AIMP."))
+    return result
+
+
+@app.post("/api/aimp/control/{command}")
+async def control_aimp(command: str):
+    require_aimp()
+    try:
+        return await ym.control_aimp(AIMP_PATH, command)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="AIMP.exe не найден.")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Не удалось отправить команду AIMP ({type(exc).__name__}).")
 
 
 @app.get("/", response_class=HTMLResponse)
