@@ -1,0 +1,3 @@
+LIBRARY "AIMP-Music-Hub"
+EXPORTS
+    AIMPPluginGetHeader
