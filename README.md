@@ -11,6 +11,7 @@ A local companion app that connects a Yandex Music account to AIMP. The local se
 - [x] Stream handoff to AIMP using `/ADD_PLAY` (confirmed working by the user)
 - [x] Favorites: list, add and remove liked tracks
 - [x] Personal playlists: list, view tracks and create a private playlist
+- [x] Search albums and artists and open their track lists
 - [x] Add a searched track to a Yandex playlist
 - [x] Send a track or playlist to AIMP playback
 - [x] Add a track or playlist to the AIMP playback queue
