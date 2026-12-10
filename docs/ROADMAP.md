@@ -24,7 +24,7 @@
 - [x] Send a track or playlist to AIMP playback
 - [x] Add a track or playlist to the AIMP queue
 - [ ] Verify library operations against the user's Yandex account
-- [ ] Search albums and artists
+- [x] Search albums and artists and browse their track lists
 - [ ] Show account/subscription status where supported
 
 ## Phase 3 — native AIMP integration
