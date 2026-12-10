@@ -41,3 +41,9 @@ jobs:
         run: cmake -S native-plugin -B native-plugin/build -A x64 -DAIMP_SDK_DIR="${{ github.workspace }}/sdk/Sources/Cpp"
       - name: Build native plugin
         run: cmake --build native-plugin/build --config Release
+      - name: Upload native plugin DLL
+        uses: actions/upload-artifact@v4
+        with:
+          name: AIMP-Music-Hub-native-x64
+          path: native-plugin/build/Release/AIMP-Music-Hub.dll
+          if-no-files-found: error
