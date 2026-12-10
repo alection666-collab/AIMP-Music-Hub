@@ -116,6 +116,9 @@ class YandexProvider:
             if playlist is None:
                 return None
             tracks = self._items(getattr(playlist, "tracks", None))
+            if not tracks and hasattr(playlist, "fetch_tracks"):
+                fetched = playlist.fetch_tracks()
+                tracks = self._items(fetched) or self._items(getattr(playlist, "tracks", None))
             return {
                 "playlist": self._playlist_data(playlist),
                 "items": [self._track_data(track) for track in tracks[:limit]],
@@ -132,8 +135,11 @@ class YandexProvider:
     async def add_track_to_playlist(self, uid: str, kind: str, track_id: str, album_id: str, at: int = 0):
         def add():
             client = self._client()
+            playlist = client.users_playlists(int(kind), user_id=int(uid))
+            revision = getattr(playlist, "revision", 1) if playlist else 1
             result = client.users_playlists_insert_track(
-                int(kind), int(track_id), int(album_id), at=max(0, at), user_id=int(uid)
+                int(kind), int(track_id), int(album_id), at=max(0, at),
+                revision=int(revision or 1), user_id=int(uid)
             )
             return result is not None
         return await self._run(add)
