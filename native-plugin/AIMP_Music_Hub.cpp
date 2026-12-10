@@ -27,7 +27,7 @@ void LogStage(const char* stage, HRESULT hr) {
     if (file == INVALID_HANDLE_VALUE) return;
 
     char line[320] = {};
-    const int count = sprintf_s(line, "%s: HRESULT=0x%08lX\\r\\n",
+    const int count = sprintf_s(line, "%s: HRESULT=0x%08lX\r\n",
                                 stage, static_cast<unsigned long>(hr));
     if (count > 0) {
         DWORD written = 0;
