@@ -9,6 +9,34 @@ from app.config import YANDEX_MUSIC_TOKEN
 
 class YandexProvider:
     @staticmethod
+    def _cover_url(value):
+        """Normalize Yandex cover fields across API model versions."""
+        if value is None:
+            return None
+        if isinstance(value, (list, tuple)):
+            for item in value:
+                result = YandexProvider._cover_url(item)
+                if result:
+                    return result
+            return None
+        if isinstance(value, dict):
+            value = value.get("uri") or value.get("items_uri") or value.get("url")
+        elif not isinstance(value, str):
+            value = (
+                getattr(value, "uri", None)
+                or getattr(value, "items_uri", None)
+                or getattr(value, "url", None)
+            )
+        if not isinstance(value, str) or not value.strip():
+            return None
+        value = value.strip().replace("%%", "400x400")
+        if value.startswith("//"):
+            return "https:" + value
+        if value.startswith("http://") or value.startswith("https://"):
+            return value
+        return "https://" + value.lstrip("/")
+
+    @staticmethod
     def _client():
         from yandex_music import Client
         return Client(token=YANDEX_MUSIC_TOKEN).init()
@@ -34,7 +62,7 @@ class YandexProvider:
         albums = getattr(track, "albums", None) or []
         album = albums[0] if albums else None
         cover_uri = getattr(album, "cover_uri", None) if album else None
-        cover = "https://" + cover_uri.replace("%%", "400x400") if cover_uri else None
+        cover = YandexProvider._cover_url(cover_uri)
         return {
             "id": str(getattr(track, "id", getattr(entry, "id", ""))),
             "title": getattr(track, "title", "Без названия"),
@@ -46,16 +74,9 @@ class YandexProvider:
 
     @staticmethod
     def _playlist_data(playlist):
-        cover = None
-        cover_uri = getattr(playlist, "cover", None)
-        if cover_uri:
-            uri = getattr(cover_uri, "uri", None) or getattr(cover_uri, "items_uri", None)
-            if uri:
-                cover = "https://" + uri.replace("%%", "400x400")
+        cover = YandexProvider._cover_url(getattr(playlist, "cover", None))
         if not cover:
-            cover_uri = getattr(playlist, "cover_uri", None)
-            if cover_uri:
-                cover = "https://" + cover_uri.replace("%%", "400x400")
+            cover = YandexProvider._cover_url(getattr(playlist, "cover_uri", None))
         return {
             "uid": str(getattr(playlist, "uid", "")),
             "kind": str(getattr(playlist, "kind", "")),
@@ -95,7 +116,7 @@ class YandexProvider:
                 artists = getattr(album, "artists", None) or []
                 artist_names = ", ".join(getattr(a, "name", "") for a in artists) or "Неизвестный исполнитель"
                 uri = getattr(album, "cover_uri", None)
-                cover = "https://" + uri.replace("%%", "400x400") if uri else None
+                cover = self._cover_url(uri)
                 output.append({
                     "id": str(getattr(album, "id", "")),
                     "title": getattr(album, "title", "Без названия"),
@@ -143,7 +164,7 @@ class YandexProvider:
                 "album": {
                     "id": str(getattr(album, "id", album_id)),
                     "title": getattr(album, "title", "Без названия"),
-                    "artwork_url": ("https://" + album.cover_uri.replace("%%", "400x400")) if getattr(album, "cover_uri", None) else None,
+                    "artwork_url": self._cover_url(getattr(album, "cover_uri", None)),
                 },
                 "items": [self._track_data(track) for track in tracks[:limit]],
             }
@@ -178,7 +199,7 @@ class YandexProvider:
             "artist": ", ".join(getattr(a, "name", "") for a in artists) or "Неизвестный исполнитель",
             "year": getattr(album, "year", None),
             "track_count": getattr(album, "track_count", None),
-            "artwork_url": "https://" + uri.replace("%%", "400x400") if uri else None,
+            "artwork_url": YandexProvider._cover_url(uri),
         }
 
     @staticmethod
