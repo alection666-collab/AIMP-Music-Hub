@@ -1,27 +1,43 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AIMP Music Hub</title>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIMP Music Hub — Яндекс Музыка</title>
 <style>
-:root{color-scheme:dark;--bg:#101216;--panel:#191d24;--line:#2b313b;--muted:#9aa4b2;--text:#eef2f7;--red:#fc3f1d;--orange:#ff6a2a}
+:root{color-scheme:dark;--bg:#101216;--panel:#191d24;--line:#2b313b;--muted:#9aa4b2;--text:#eef2f7;--red:#fc3f1d}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#24202a 0,transparent 35%),var(--bg);color:var(--text);font:15px Segoe UI,Arial,sans-serif}
 main{max-width:1050px;margin:36px auto;padding:0 20px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:24px}h1{font-size:28px;margin:0}.sub{color:var(--muted);margin-top:6px}.pill{border:1px solid var(--line);border-radius:99px;padding:8px 12px;color:var(--muted);font-size:12px}
-.tabs{display:flex;gap:10px;margin:20px 0}.tab{background:var(--panel);border:1px solid var(--line);color:var(--text);padding:11px 17px;border-radius:12px;cursor:pointer}.tab.active{border-color:#596272;background:#222833}.tab[data-provider=yandex].active{box-shadow:inset 0 -2px var(--red)}.tab[data-provider=soundcloud].active{box-shadow:inset 0 -2px var(--orange)}
-.search{display:flex;gap:10px}.search input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;color:var(--text);font-size:15px}.search button{border:0;border-radius:12px;background:#e8edf5;color:#111;padding:0 22px;font-weight:700;cursor:pointer}
-.note{color:var(--muted);font-size:12px;line-height:1.6;margin:13px 2px 20px}.results{display:grid;gap:9px}.track{display:flex;align-items:center;gap:13px;padding:11px;background:var(--panel);border:1px solid var(--line);border-radius:13px}.cover{width:54px;height:54px;border-radius:8px;object-fit:cover;background:#303743}.meta{min-width:0;flex:1}.title{font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.artist{color:var(--muted);font-size:13px;margin-top:5px}.status{font-size:11px;color:var(--muted)}.empty{padding:30px;text-align:center;border:1px dashed var(--line);border-radius:14px;color:var(--muted)}@media(max-width:600px){.top{align-items:flex-start;flex-direction:column}.search button{padding:0 14px}}
-</style></head><body><main>
-<div class="top"><div><h1>AIMP Music Hub</h1><div class="sub">Единая библиотека музыкальных сервисов</div></div><div class="pill">LOCAL • AIMP 5.40 x64</div></div>
-<div class="tabs"><button class="tab active" data-provider="yandex">Яндекс Музыка</button><button class="tab" data-provider="soundcloud">SoundCloud</button></div>
+.service{display:inline-flex;border:1px solid #63372e;background:#261b1a;color:#fff;padding:10px 14px;border-radius:12px;margin:8px 0 18px}.search{display:flex;gap:10px}.search input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;color:var(--text);font-size:15px}.search button,.play{border:0;border-radius:10px;background:#e8edf5;color:#111;padding:0 20px;font-weight:700;cursor:pointer}.note{color:var(--muted);font-size:12px;line-height:1.6;margin:13px 2px 20px}.results{display:grid;gap:9px}.track{display:flex;align-items:center;gap:13px;padding:11px;background:var(--panel);border:1px solid var(--line);border-radius:13px}.cover{width:58px;height:58px;border-radius:8px;object-fit:cover;background:#303743}.meta{min-width:0;flex:1}.title{font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.artist{color:var(--muted);font-size:13px;margin-top:5px}.status{font-size:11px;color:var(--muted)}.play{padding:10px 14px;white-space:nowrap}.play:disabled{opacity:.55;cursor:wait}.empty{padding:30px;text-align:center;border:1px dashed var(--line);border-radius:14px;color:var(--muted)}@media(max-width:600px){.top{align-items:flex-start;flex-direction:column}.search button{padding:0 14px}.track{gap:9px}.cover{width:48px;height:48px}.play{padding:9px;font-size:12px}}
+</style>
+</head>
+<body><main>
+<div class="top"><div><h1>AIMP Music Hub</h1><div class="sub">Яндекс Музыка • поиск и передача воспроизведения в AIMP</div></div><div class="pill">LOCAL • AIMP 5.40 x64</div></div>
+<div class="service">♫ Яндекс Музыка</div>
 <form class="search" id="search"><input id="q" placeholder="Название трека, исполнитель..." autocomplete="off"><button>Найти</button></form>
-<div class="note">Это первый прототип поиска. Личные плейлисты, избранное и передача аудио в AIMP появятся на следующих этапах. Доступность результатов зависит от API и прав аккаунта.</div>
-<section class="results" id="results"><div class="empty">Выбери сервис и введи запрос.</div></section></main>
+<div class="note">Поиск использует библиотеку yandex-music. Кнопка «В AIMP» получает временную ссылку на поток и передаёт её плееру. Доступность зависит от прав аккаунта и конкретного трека; аудио не сохраняется.</div>
+<section class="results" id="results"><div class="empty">Введи название трека или исполнителя.</div></section>
+</main>
 <script>
-let provider='yandex';
-document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{provider=b.dataset.provider;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));});
 const results=document.getElementById('results');
-document.getElementById('search').onsubmit=async e=>{e.preventDefault();const q=document.getElementById('q').value.trim();if(!q)return;results.innerHTML='<div class="empty">Ищем…</div>';
-try{const r=await fetch('/api/search?provider='+provider+'&q='+encodeURIComponent(q));const data=await r.json();
-if(data.error||data.message){results.innerHTML='<div class="empty">'+esc(data.error||data.message)+'</div>';return}
-if(!data.items?.length){results.innerHTML='<div class="empty">Ничего не найдено или сервис не настроен.</div>';return}
-results.innerHTML=data.items.map(t=>'<article class="track">'+(t.artwork_url?'<img class="cover" src="'+esc(t.artwork_url)+'">':'<div class="cover"></div>')+'<div class="meta"><div class="title">'+esc(t.title)+'</div><div class="artist">'+esc(t.artist)+'</div></div><div class="status">'+(t.playable===true?'Доступен по API':t.playable===false?'Недоступен':'Найден')+'</div></article>').join('');
-}catch(err){results.innerHTML='<div class="empty">Не удалось связаться с локальным модулем. Проверьте, запущен ли сервис.</div>'}};
+document.getElementById('search').onsubmit=async e=>{
+ e.preventDefault();const q=document.getElementById('q').value.trim();if(!q)return;
+ results.innerHTML='<div class="empty">Ищем в Яндекс Музыке…</div>';
+ try{
+  const r=await fetch('/api/search?q='+encodeURIComponent(q));const data=await r.json();
+  if(data.error||data.message){results.innerHTML='<div class="empty">'+esc(data.error||data.message)+'</div>';return}
+  if(!data.items?.length){results.innerHTML='<div class="empty">Ничего не найдено.</div>';return}
+  results.innerHTML=data.items.map(t=>'<article class="track">'+(t.artwork_url?'<img class="cover" src="'+esc(t.artwork_url)+'" alt="">':'<div class="cover"></div>')+'<div class="meta"><div class="title">'+esc(t.title)+'</div><div class="artist">'+esc(t.artist)+'</div></div><button class="play" data-id="'+esc(t.id)+'">▶ В AIMP</button></article>').join('');
+ }catch(err){results.innerHTML='<div class="empty">Нет связи с локальным модулем. Проверь, запущен ли сервер.</div>'}
+};
+results.addEventListener('click',async e=>{
+ const button=e.target.closest('button[data-id]');if(!button)return;
+ button.disabled=true;button.textContent='Запуск…';
+ try{
+  const r=await fetch('/api/play/'+encodeURIComponent(button.dataset.id),{method:'POST'});
+  const data=await r.json();
+  if(!r.ok)throw new Error(data.detail||'Не удалось передать трек в AIMP');
+  button.textContent='Передано ✓';
+ }catch(err){alert(err.message);button.textContent='▶ В AIMP';button.disabled=false}
+});
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 </script></body></html>
