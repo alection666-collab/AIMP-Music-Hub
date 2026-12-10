@@ -56,6 +56,53 @@ async def search(
     return await ym.search_tracks(q, limit)
 
 
+@app.get("/api/search/albums")
+async def search_albums(
+    q: str = Query(..., min_length=1, max_length=160),
+    limit: int = Query(30, ge=1, le=50),
+):
+    try:
+        return {"items": await ym.search_albums(q, limit)}
+    except Exception as exc:
+        raise provider_error(exc)
+
+
+@app.get("/api/search/artists")
+async def search_artists(
+    q: str = Query(..., min_length=1, max_length=160),
+    limit: int = Query(30, ge=1, le=50),
+):
+    try:
+        return {"items": await ym.search_artists(q, limit)}
+    except Exception as exc:
+        raise provider_error(exc)
+
+
+@app.get("/api/albums/{album_id}")
+async def album_tracks(album_id: str, limit: int = Query(200, ge=1, le=500)):
+    if not album_id.isdigit():
+        raise HTTPException(status_code=400, detail="Некорректный ID альбома.")
+    try:
+        result = await ym.album_tracks(album_id, limit)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Альбом не найден.")
+        return result
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise provider_error(exc)
+
+
+@app.get("/api/artists/{artist_id}")
+async def artist_tracks(artist_id: str, limit: int = Query(100, ge=1, le=200)):
+    if not artist_id.isdigit():
+        raise HTTPException(status_code=400, detail="Некорректный ID исполнителя.")
+    try:
+        return await ym.artist_tracks(artist_id, limit)
+    except Exception as exc:
+        raise provider_error(exc)
+
+
 @app.get("/api/library/favorites")
 async def favorites(limit: int = Query(200, ge=1, le=500)):
     try:
