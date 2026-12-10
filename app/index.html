@@ -8,7 +8,7 @@
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#24202a 0,transparent 35%),var(--bg);color:var(--text);font:15px Segoe UI,Arial,sans-serif}
 main{max-width:1120px;margin:28px auto;padding:0 20px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:20px}h1{font-size:27px;margin:0}.sub{color:var(--muted);margin-top:6px}.pill{border:1px solid var(--line);border-radius:99px;padding:8px 12px;color:var(--muted);font-size:12px;white-space:nowrap}
 .player{display:flex;align-items:center;gap:8px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;margin-bottom:18px}.player span{color:var(--muted);font-size:12px;margin-right:auto}.control,.action,.tab,.play{border:1px solid var(--line);border-radius:10px;background:var(--panel2);color:var(--text);padding:9px 13px;font-weight:600;cursor:pointer}.control:hover,.action:hover,.tab:hover{border-color:#657184}.play{background:#e8edf5;color:#111;border:0}.play:disabled,.action:disabled{opacity:.55;cursor:wait}
-.tabs{display:flex;gap:8px;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:18px}.tab{background:transparent;color:var(--muted)}.tab.active{background:#292f39;color:#fff;border-color:#485363}
+.tabs{display:flex;gap:8px;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:18px}.tab{background:transparent;color:var(--muted)}.tab.active{background:#292f39;color:#fff;border-color:#485363}.subtabs{display:flex;gap:7px;margin:0 0 14px}.subtab{border:1px solid var(--line);background:var(--panel);color:var(--muted);padding:7px 11px;border-radius:9px;cursor:pointer}.subtab.active{color:#fff;border-color:#657184;background:var(--panel2)}
 .service{display:inline-flex;border:1px solid #63372e;background:#261b1a;color:#fff;padding:8px 12px;border-radius:10px;margin-bottom:14px;font-size:13px}
 .search{display:flex;gap:10px;margin-bottom:12px}.search input,.create input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px;color:var(--text);font-size:15px}.search button,.create button{border:0;border-radius:10px;background:#e8edf5;color:#111;padding:0 20px;font-weight:700;cursor:pointer}
 .note{color:var(--muted);font-size:12px;line-height:1.6;margin:10px 2px 18px}.results{display:grid;gap:9px}.track{display:flex;align-items:center;gap:12px;padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:13px}.cover{width:54px;height:54px;border-radius:8px;object-fit:cover;background:#303743;flex:none}.meta{min-width:0;flex:1}.title{font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.artist{color:var(--muted);font-size:13px;margin-top:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.track-actions{display:flex;align-items:center;gap:6px}.action{font-size:12px;padding:8px 10px;white-space:nowrap}.action.like{color:#ffb5a8}.add-playlist{max-width:145px;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:8px;font-size:12px}.empty{padding:30px;text-align:center;border:1px dashed var(--line);border-radius:14px;color:var(--muted)}
@@ -41,7 +41,7 @@ main{max-width:1120px;margin:28px auto;padding:0 20px}.top{display:flex;justify-
 </main><div id="toast" hidden class="toast"></div>
 <script>
 const view=document.getElementById('view'),toastEl=document.getElementById('toast');
-let activeTab='search',playlists=[],lastSearch=[];
+let activeTab='search',playlists=[],lastSearch=[],lastEntitySearch=[],lastQuery='',activeSearchType='tracks';
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function duration(ms){if(!ms)return '';let s=Math.floor(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
 function toast(message){toastEl.textContent=message;toastEl.hidden=false;clearTimeout(toastEl._timer);toastEl._timer=setTimeout(()=>toastEl.hidden=true,3200);}
@@ -57,8 +57,27 @@ function setTab(tab){
  activeTab=tab;document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
  if(tab==='search')renderSearch();if(tab==='favorites')renderFavorites();if(tab==='playlists')renderPlaylists();
 }
+function albumCards(items){
+ if(!items?.length)return '<div class="empty">Альбомы не найдены.</div>';
+ return '<div class="playlists">'+items.map(a=>'<article class="playlist" data-action="open-album" data-id="'+esc(a.id)+'">'+(a.artwork_url?'<img class="cover" src="'+esc(a.artwork_url)+'" alt="">':'<div class="cover"></div>')+'<div class="meta"><div class="title">'+esc(a.title)+'</div><div class="count">'+esc(a.artist)+(a.year?' · '+esc(a.year):'')+'</div></div></article>').join('')+'</div>';
+}
+function artistCards(items){
+ if(!items?.length)return '<div class="empty">Исполнители не найдены.</div>';
+ return '<div class="playlists">'+items.map(a=>'<article class="playlist" data-action="open-artist" data-id="'+esc(a.id)+'">'+(a.artwork_url?'<img class="cover" src="'+esc(a.artwork_url)+'" alt="">':'<div class="cover"></div>')+'<div class="meta"><div class="title">'+esc(a.name)+'</div><div class="count">'+esc((a.genres||[]).slice(0,3).join(' · '))+'</div></div></article>').join('')+'</div>';
+}
 function renderSearch(){
- view.innerHTML='<div class="service">♫ Яндекс Музыка</div><form class="search" id="search"><input id="q" placeholder="Название трека, исполнитель..." autocomplete="off"><button>Найти</button></form><div class="note">Поиск по каталогу Яндекс Музыки. Можно запускать трек, добавлять его в очередь AIMP, отмечать избранное и сохранять в свой плейлист.</div><div id="results" class="results">'+(lastSearch.length?trackRows(lastSearch,'search'):'<div class="empty">Введи название трека или исполнителя.</div>')+'</div>';
+ const resultHtml=activeSearchType==='tracks'?(lastSearch.length?trackRows(lastSearch,'search'):'<div class="empty">Введи название трека или исполнителя.</div>'):(activeSearchType==='albums'?albumCards(lastEntitySearch):artistCards(lastEntitySearch));
+ view.innerHTML='<div class="service">♫ Яндекс Музыка</div><div class="subtabs"><button class="subtab '+(activeSearchType==='tracks'?'active':'')+'" data-search-type="tracks">Треки</button><button class="subtab '+(activeSearchType==='albums'?'active':'')+'" data-search-type="albums">Альбомы</button><button class="subtab '+(activeSearchType==='artists'?'active':'')+'" data-search-type="artists">Исполнители</button></div><form class="search" id="search"><input id="q" value="'+esc(lastQuery)+'" placeholder="Название трека, альбома или исполнителя..." autocomplete="off"><button>Найти</button></form><div class="note">Ищи треки, альбомы и исполнителей. Треки можно запускать, добавлять в очередь и сохранять в избранное или плейлист.</div><div id="results">'+resultHtml+'</div>';
+}
+async function openAlbum(id){
+ view.innerHTML='<div class="empty">Загружаем альбом…</div>';
+ try{const data=await api('/api/albums/'+id);const a=data.album;view.innerHTML='<div class="section-head"><button class="back" data-action="back-search">← Назад</button><div class="meta"><h2>'+esc(a.title)+'</h2></div></div>'+trackRows(data.items,'playlist');}
+ catch(e){view.innerHTML='<div class="empty">'+esc(e.message)+'<p><button class="back" data-action="back-search">← Назад</button></p></div>';}
+}
+async function openArtist(id){
+ view.innerHTML='<div class="empty">Загружаем исполнителя…</div>';
+ try{const data=await api('/api/artists/'+id);view.innerHTML='<div class="section-head"><button class="back" data-action="back-search">← Назад</button><h2>'+esc(data.artist.name)+'</h2></div>'+trackRows(data.items,'playlist');}
+ catch(e){view.innerHTML='<div class="empty">'+esc(e.message)+'<p><button class="back" data-action="back-search">← Назад</button></p></div>';}
 }
 async function renderFavorites(){
  view.innerHTML='<div class="section-head"><h2>♥ Избранное Яндекс Музыки</h2><button class="action" data-action="refresh-favorites">Обновить</button></div><div id="library-list" class="results"><div class="empty">Загружаем избранное…</div></div>';
@@ -84,6 +103,7 @@ async function openPlaylist(uid,kind){
  }catch(e){view.innerHTML='<div class="empty">'+esc(e.message)+'<p><button class="back" data-action="back-playlists">← Назад</button></p></div>';}
 }
 document.addEventListener('click',async e=>{
+ const searchType=e.target.closest('[data-search-type]');if(searchType){activeSearchType=searchType.dataset.searchType;renderSearch();return;}
  const tab=e.target.closest('[data-tab]');if(tab){setTab(tab.dataset.tab);return;}
  const control=e.target.closest('[data-control]');if(control){try{await api('/api/aimp/control/'+control.dataset.control,{method:'POST'});toast('Команда отправлена в AIMP');}catch(err){toast(err.message)}return;}
  const action=e.target.closest('[data-action]');if(!action)return;
@@ -96,6 +116,9 @@ document.addEventListener('click',async e=>{
    case 'unlike': await api('/api/library/favorites/'+row.dataset.track,{method:'DELETE'});if(activeTab==='favorites')row.remove();else{action.textContent='♡';action.dataset.action='like'}toast('Удалено из избранного');break;
    case 'add-playlist':{const sel=row.querySelector('select');const val=sel?.value;if(!val){toast('Сначала выбери плейлист');break;}const [uid,kind]=val.split(':');await api('/api/library/playlists/'+uid+'/'+kind+'/tracks',{method:'POST',body:JSON.stringify({track_id:row.dataset.track,album_id:row.dataset.album,at:0})});toast('Трек добавлен в плейлист');break;}
    case 'open-playlist': await openPlaylist(action.dataset.uid,action.dataset.kind);break;
+   case 'open-album': await openAlbum(action.dataset.id);break;
+   case 'open-artist': await openArtist(action.dataset.id);break;
+   case 'back-search': await renderSearch();break;
    case 'back-playlists': await renderPlaylists();break;
    case 'refresh-favorites': await renderFavorites();break;
    case 'refresh-playlists': await renderPlaylists();break;
@@ -106,10 +129,14 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('submit',async e=>{
  if(e.target.id==='search'){
-  e.preventDefault();const q=document.getElementById('q').value.trim();if(!q)return;
+  e.preventDefault();const q=document.getElementById('q').value.trim();if(!q)return;lastQuery=q;
   const results=document.getElementById('results');results.innerHTML='<div class="empty">Ищем в Яндекс Музыке…</div>';
-  try{const data=await api('/api/search?q='+encodeURIComponent(q));if(data.error||data.message)throw new Error(data.error||data.message);lastSearch=data.items||[];results.innerHTML=trackRows(lastSearch,'search');}
-  catch(err){results.innerHTML='<div class="empty">'+esc(err.message)+'</div>';}
+  try{
+   const endpoint=activeSearchType==='tracks'?'/api/search?q=':'/api/search/'+activeSearchType+'?q=';
+   const data=await api(endpoint+encodeURIComponent(q));
+   if(activeSearchType==='tracks'){lastSearch=data.items||[];results.innerHTML=trackRows(lastSearch,'search');}
+   else{lastEntitySearch=data.items||[];results.innerHTML=activeSearchType==='albums'?albumCards(lastEntitySearch):artistCards(lastEntitySearch);}
+  }catch(err){results.innerHTML='<div class="empty">'+esc(err.message)+'</div>';}
  }
  if(e.target.id==='create-playlist'){
   e.preventDefault();const title=document.getElementById('playlist-title').value.trim();if(!title)return;
