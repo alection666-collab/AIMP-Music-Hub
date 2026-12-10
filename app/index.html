@@ -103,7 +103,7 @@ async function openPlaylist(uid,kind){
  }catch(e){view.innerHTML='<div class="empty">'+esc(e.message)+'<p><button class="back" data-action="back-playlists">← Назад</button></p></div>';}
 }
 document.addEventListener('click',async e=>{
- const searchType=e.target.closest('[data-search-type]');if(searchType){activeSearchType=searchType.dataset.searchType;renderSearch();return;}
+ const searchType=e.target.closest('[data-search-type]');if(searchType){activeSearchType=searchType.dataset.searchType;lastEntitySearch=[];lastSearch=[];renderSearch();return;}
  const tab=e.target.closest('[data-tab]');if(tab){setTab(tab.dataset.tab);return;}
  const control=e.target.closest('[data-control]');if(control){try{await api('/api/aimp/control/'+control.dataset.control,{method:'POST'});toast('Команда отправлена в AIMP');}catch(err){toast(err.message)}return;}
  const action=e.target.closest('[data-action]');if(!action)return;
