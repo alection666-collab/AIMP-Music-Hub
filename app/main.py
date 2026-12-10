@@ -32,7 +32,7 @@ def require_aimp():
 def provider_error(exc: Exception):
     return HTTPException(
         status_code=502,
-        detail=f"Ошибка обращения к Яндекс Музыке ({type(exc).__name__}). Проверьте токен и доступ аккаунта.",
+        detail=f"Ошибка Яндекс Музыки: {type(exc).__name__}: {str(exc) or 'без дополнительного описания'}.",
     )
 
 
