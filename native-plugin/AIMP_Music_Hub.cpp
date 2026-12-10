@@ -19,9 +19,9 @@ public:
         if (!object) return E_POINTER;
         *object = nullptr;
 
-        if (IsEqualIID(iid, IID_IUnknown) || IsEqualIID(iid, __uuidof(IAIMPPlugin))) {
+        if (IsEqualIID(iid, IID_IUnknown)) {
             *object = static_cast<IAIMPPlugin*>(this);
-        } else if (IsEqualIID(iid, __uuidof(IAIMPActionEvent))) {
+        } else if (IsEqualIID(iid, IID_IAIMPActionEvent)) {
             *object = static_cast<IAIMPActionEvent*>(this);
         } else {
             return E_NOINTERFACE;
