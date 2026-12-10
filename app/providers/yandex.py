@@ -101,7 +101,7 @@ class YandexProvider:
                     "title": getattr(album, "title", "Без названия"),
                     "artist": artist_names,
                     "year": getattr(album, "year", None),
-                    "track_count": getattr(album, " track_count", None) or getattr(album, "track_count", None),
+                    "track_count": getattr(album, "track_count", None),
                     "artwork_url": cover,
                 })
             return output
@@ -168,12 +168,66 @@ class YandexProvider:
             }
         return await self._run(load)
 
+    @staticmethod
+    def _album_data(album):
+        artists = getattr(album, "artists", None) or []
+        uri = getattr(album, "cover_uri", None)
+        return {
+            "id": str(getattr(album, "id", "")),
+            "title": getattr(album, "title", "Без названия"),
+            "artist": ", ".join(getattr(a, "name", "") for a in artists) or "Неизвестный исполнитель",
+            "year": getattr(album, "year", None),
+            "track_count": getattr(album, "track_count", None),
+            "artwork_url": "https://" + uri.replace("%%", "400x400") if uri else None,
+        }
+
+    @staticmethod
+    def _artist_data(artist):
+        cover = getattr(artist, "cover", None)
+        uri = getattr(cover, "uri", None) if cover else None
+        if not uri:
+            uri = getattr(artist, "og_image", None)
+        return {
+            "id": str(getattr(artist, "id", "")),
+            "name": getattr(artist, "name", "Неизвестный исполнитель"),
+            "genres": getattr(artist, "genres", None) or [],
+            "artwork_url": ("https://" + uri.replace("%%", "400x400").lstrip("/")) if uri else None,
+        }
+
     async def favorites(self, limit: int = 200):
         def load():
             client = self._client()
             result = client.users_likes_tracks()
             return [self._track_data(track) for track in self._items(result)[:limit]]
         return await self._run(load)
+
+    async def favorite_albums(self, limit: int = 200):
+        def load():
+            client = self._client()
+            likes = client.users_likes_albums() or []
+            return [self._album_data(getattr(item, "album", None) or item) for item in likes[:limit]]
+        return await self._run(load)
+
+    async def favorite_artists(self, limit: int = 200):
+        def load():
+            client = self._client()
+            likes = client.users_likes_artists() or []
+            return [self._artist_data(getattr(item, "artist", None) or item) for item in likes[:limit]]
+        return await self._run(load)
+
+    async def set_album_favorite(self, album_id: str, liked: bool):
+        def update():
+            client = self._client()
+            method = client.users_likes_albums_add if liked else client.users_likes_albums_remove
+            return bool(method(album_id))
+        return await self._run(update)
+
+    async def set_artist_favorite(self, artist_id: str, liked: bool):
+        def update():
+            client = self._client()
+            method = client.users_likes_artists_add if liked else client.users_likes_artists_remove
+            return bool(method(artist_id))
+        return await self._run(update)
 
     async def set_favorite(self, track_id: str, liked: bool):
         def update():
