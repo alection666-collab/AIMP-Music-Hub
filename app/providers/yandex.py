@@ -309,7 +309,7 @@ class YandexProvider:
             return result is not None
         return await self._run(add)
 
-    async def _stream_url(self, client, track_id: str):
+    def _stream_url(self, client, track_id: str):
         variants = client.tracks_download_info(int(track_id), get_direct_links=False) or []
         variants = sorted(
             variants,
