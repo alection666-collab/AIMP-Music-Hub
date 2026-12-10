@@ -2,6 +2,7 @@
 #include <shellapi.h>
 #include <atomic>
 #include <cwchar>
+#include <new>
 
 #include "apiPlugin.h"
 #include "apiMenu.h"
@@ -88,6 +89,7 @@ public:
             if (SUCCEEDED(hr)) hr = menuItem_->SetValueAsInt32(AIMP_MENUITEM_PROPID_CUSTOM, 1);
             if (SUCCEEDED(hr)) hr = menuItem_->SetValueAsInt32(AIMP_MENUITEM_PROPID_ENABLED, 1);
             if (SUCCEEDED(hr)) hr = menuItem_->SetValueAsObject(AIMP_MENUITEM_PROPID_PARENT, parentMenu);
+            if (SUCCEEDED(hr)) hr = core_->RegisterExtension(IID_IAIMPServiceMenuManager, menuItem_);
         }
 
         if (caption) caption->Release();
@@ -98,6 +100,7 @@ public:
 
     HRESULT WINAPI Finalize() override {
         if (menuItem_) {
+            if (core_) core_->UnregisterExtension(menuItem_);
             menuItem_->SetValueAsObject(AIMP_MENUITEM_PROPID_PARENT, nullptr);
             menuItem_->Release();
             menuItem_ = nullptr;
