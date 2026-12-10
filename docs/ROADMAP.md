@@ -1,33 +1,35 @@
 # Roadmap
 
-## Phase 0 — scaffold
-- [x] Separate project layout
+## Phase 0 — local foundation
+- [x] Separate project repository
 - [x] Local-only FastAPI companion service
-- [x] Dark search UI (initial UI file is included in the starter archive)
-- [x] SoundCloud public search adapter
 - [x] Yandex Music search adapter (unofficial library)
-- [x] Keep credentials in local .env, excluded from Git
+- [x] Yandex-only search interface
+- [x] Keep the Yandex token in local .env, excluded from Git
 
-## Phase 1 — validate locally
-- [ ] Install Python 3.11+
-- [ ] Add SoundCloud app client ID
-- [ ] Add Yandex Music token locally
-- [ ] Verify search and inspect provider errors
+## Phase 1 — AIMP playback handoff
+- [x] Add configurable path to portable AIMP.exe
+- [x] Request temporary Yandex track stream URL
+- [x] Pass stream URL to AIMP using /ADD_PLAY
+- [ ] User-side test with actual AIMP 5.40 x64 Portable
+- [ ] Improve error messages for unavailable tracks and account restrictions
+- [ ] Verify queue behavior and repeated play requests
 
-## Phase 2 — account features
-- [ ] SoundCloud OAuth 2.1 Authorization Code + PKCE
-- [ ] User profile, likes, playlists
-- [ ] Yandex user library, likes, playlists
-- [ ] Secure local token storage and logout
+## Phase 2 — personal library
+- [ ] User profile and subscription status where supported
+- [ ] Likes / favorites
+- [ ] Playlists and playlist tracks
+- [ ] Search albums and artists
+- [ ] Queue, next/previous and playback-state synchronization
 
-## Phase 3 — AIMP integration
-- [ ] Inspect official AIMP SDK 5.40
+## Phase 3 — native AIMP integration
+- [ ] Inspect official AIMP SDK 5.40 headers and samples
 - [ ] Build native x64 plugin
-- [ ] Add service panel inside AIMP
-- [ ] Transfer only provider-authorized playable URLs to AIMP
-- [ ] Queue, next/previous, playback-state synchronization
+- [ ] Add a service panel inside AIMP
+- [ ] Connect native plugin to the local companion service
+- [ ] Test against a copy of the user's Portable AIMP folder
 
-## Phase 4 — test & package
-- [ ] Test with AIMP 5.40 x64 Portable copy
-- [ ] Handle blocked/preview-only tracks
-- [ ] Package install/uninstall scripts
+## Phase 4 — test and package
+- [ ] Handle blocked, region-limited and preview-only tracks
+- [ ] Add diagnostics and logs without exposing tokens or stream URLs
+- [ ] Package setup and uninstall scripts
