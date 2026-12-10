@@ -103,6 +103,78 @@ async def artist_tracks(artist_id: str, limit: int = Query(100, ge=1, le=200)):
         raise provider_error(exc)
 
 
+@app.get("/api/library/favorite-albums")
+async def favorite_albums(limit: int = Query(200, ge=1, le=500)):
+    try:
+        return {"items": await ym.favorite_albums(limit)}
+    except Exception as exc:
+        raise provider_error(exc)
+
+
+@app.get("/api/library/favorite-artists")
+async def favorite_artists(limit: int = Query(200, ge=1, le=500)):
+    try:
+        return {"items": await ym.favorite_artists(limit)}
+    except Exception as exc:
+        raise provider_error(exc)
+
+
+@app.post("/api/library/favorites/albums/{album_id}")
+async def add_favorite_album(album_id: str):
+    if not album_id.isdigit():
+        raise HTTPException(status_code=400, detail="Некорректный ID альбома.")
+    try:
+        if not await ym.set_album_favorite(album_id, True):
+            raise HTTPException(status_code=502, detail="Яндекс Музыка не подтвердила добавление альбома.")
+        return {"ok": True, "liked": True}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise provider_error(exc)
+
+
+@app.delete("/api/library/favorites/albums/{album_id}")
+async def remove_favorite_album(album_id: str):
+    if not album_id.isdigit():
+        raise HTTPException(status_code=400, detail="Некорректный ID альбома.")
+    try:
+        if not await ym.set_album_favorite(album_id, False):
+            raise HTTPException(status_code=502, detail="Яндекс Музыка не подтвердила удаление альбома.")
+        return {"ok": True, "liked": False}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise provider_error(exc)
+
+
+@app.post("/api/library/favorites/artists/{artist_id}")
+async def add_favorite_artist(artist_id: str):
+    if not artist_id.isdigit():
+        raise HTTPException(status_code=400, detail="Некорректный ID исполнителя.")
+    try:
+        if not await ym.set_artist_favorite(artist_id, True):
+            raise HTTPException(status_code=502, detail="Яндекс Музыка не подтвердила добавление исполнителя.")
+        return {"ok": True, "liked": True}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise provider_error(exc)
+
+
+@app.delete("/api/library/favorites/artists/{artist_id}")
+async def remove_favorite_artist(artist_id: str):
+    if not artist_id.isdigit():
+        raise HTTPException(status_code=400, detail="Некорректный ID исполнителя.")
+    try:
+        if not await ym.set_artist_favorite(artist_id, False):
+            raise HTTPException(status_code=502, detail="Яндекс Музыка не подтвердила удаление исполнителя.")
+        return {"ok": True, "liked": False}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise provider_error(exc)
+
+
 @app.get("/api/library/favorites")
 async def favorites(limit: int = Query(200, ge=1, le=500)):
     try:
