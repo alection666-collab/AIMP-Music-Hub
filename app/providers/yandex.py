@@ -377,11 +377,27 @@ class YandexProvider:
             playlist = client.users_playlists(int(kind), user_id=int(uid))
             if playlist is None:
                 return {"ok": False, "message": "Плейлист не найден."}
-            tracks = self._items(getattr(playlist, "tracks", None))[:limit]
+            # Playlist objects may contain only a partial/empty TrackShort list.
+            # Fetch the actual playlist contents before resolving streaming URLs.
+            tracks = self._items(getattr(playlist, "tracks", None))
+            fetch_tracks = getattr(playlist, "fetch_tracks", None)
+            if callable(fetch_tracks):
+                fetched = fetch_tracks()
+                fetched_tracks = self._items(fetched)
+                if fetched_tracks:
+                    tracks = fetched_tracks
+                else:
+                    tracks = self._items(getattr(playlist, "tracks", None)) or tracks
+
+            tracks = tracks[:limit]
             urls = []
             failed = 0
             for entry in tracks:
                 track = getattr(entry, "track", None) or entry
+                if getattr(track, "id", None) is None:
+                    fetch_track = getattr(entry, "fetch_track", None)
+                    if callable(fetch_track):
+                        track = fetch_track() or track
                 track_id = getattr(track, "id", None)
                 if track_id is None:
                     failed += 1
