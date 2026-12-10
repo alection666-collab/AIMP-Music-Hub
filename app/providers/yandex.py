@@ -1,6 +1,8 @@
 import asyncio
 import subprocess
+import tempfile
 from pathlib import Path
+from datetime import datetime, timedelta
 
 from app.config import YANDEX_MUSIC_TOKEN
 
@@ -11,6 +13,63 @@ class YandexProvider:
         from yandex_music import Client
         return Client(token=YANDEX_MUSIC_TOKEN).init()
 
+    @staticmethod
+    def _items(value):
+        if value is None:
+            return []
+        for attr in ("tracks", "items"):
+            candidate = getattr(value, attr, None)
+            if candidate is not None:
+                return list(candidate)
+        try:
+            return list(value)
+        except TypeError:
+            return []
+
+    @staticmethod
+    def _track_data(entry):
+        track = getattr(entry, "track", None) or entry
+        artists = getattr(track, "artists", None) or []
+        artist_names = ", ".join(getattr(a, "name", "") for a in artists) or "Неизвестный исполнитель"
+        albums = getattr(track, "albums", None) or []
+        album = albums[0] if albums else None
+        cover_uri = getattr(album, "cover_uri", None) if album else None
+        cover = "https://" + cover_uri.replace("%%", "400x400") if cover_uri else None
+        return {
+            "id": str(getattr(track, "id", getattr(entry, "id", ""))),
+            "title": getattr(track, "title", "Без названия"),
+            "artist": artist_names,
+            "duration_ms": getattr(track, "duration_ms", None),
+            "artwork_url": cover,
+            "album_id": str(getattr(album, "id", "")) if album else "",
+        }
+
+    @staticmethod
+    def _playlist_data(playlist):
+        cover = None
+        cover_uri = getattr(playlist, "cover", None)
+        if cover_uri:
+            uri = getattr(cover_uri, "uri", None) or getattr(cover_uri, "items_uri", None)
+            if uri:
+                cover = "https://" + uri.replace("%%", "400x400")
+        if not cover:
+            cover_uri = getattr(playlist, "cover_uri", None)
+            if cover_uri:
+                cover = "https://" + cover_uri.replace("%%", "400x400")
+        return {
+            "uid": str(getattr(playlist, "uid", "")),
+            "kind": str(getattr(playlist, "kind", "")),
+            "title": getattr(playlist, "title", "Без названия"),
+            "track_count": getattr(playlist, "track_count", None),
+            "artwork_url": cover,
+            "revision": getattr(playlist, "revision", None),
+        }
+
+    async def _run(self, fn):
+        if not YANDEX_MUSIC_TOKEN:
+            raise RuntimeError("Не настроен YANDEX_MUSIC_TOKEN в .env")
+        return await asyncio.to_thread(fn)
+
     async def search_tracks(self, query: str, limit: int = 20):
         if not YANDEX_MUSIC_TOKEN:
             return {"configured": False, "message": "Добавьте YANDEX_MUSIC_TOKEN в .env", "items": []}
@@ -19,74 +78,178 @@ class YandexProvider:
             client = self._client()
             result = client.search(query)
             tracks = getattr(getattr(result, "tracks", None), "results", None) or []
-            output = []
-            for track in tracks[:limit]:
-                artists = getattr(track, "artists", None) or []
-                artist_names = ", ".join(getattr(a, "name", "") for a in artists) or "Неизвестный исполнитель"
-                albums = getattr(track, "albums", None) or []
-                cover = None
-                if albums and getattr(albums[0], "cover_uri", None):
-                    cover = "https://" + albums[0].cover_uri.replace("%%", "400x400")
-                output.append({
-                    "provider": "yandex",
-                    "id": str(getattr(track, "id", "")),
-                    "title": getattr(track, "title", "Без названия"),
-                    "artist": artist_names,
-                    "duration_ms": getattr(track, "duration_ms", None),
-                    "artwork_url": cover,
-                    "playable": None,
-                })
-            return output
+            return [self._track_data(track) for track in tracks[:limit]]
 
         try:
-            return {"configured": True, "items": await asyncio.to_thread(do_search)}
+            return {"configured": True, "items": await self._run(do_search)}
         except Exception as exc:
             return {"configured": True, "items": [], "error": f"Ошибка Яндекс Музыки: {type(exc).__name__}"}
 
-    async def play_in_aimp(self, track_id: str, aimp_path: str):
-        if not YANDEX_MUSIC_TOKEN:
-            return {"ok": False, "message": "Не настроен токен Яндекс Музыки."}
+    async def favorites(self, limit: int = 200):
+        def load():
+            client = self._client()
+            result = client.users_likes_tracks()
+            return [self._track_data(track) for track in self._items(result)[:limit]]
+        return await self._run(load)
 
+    async def set_favorite(self, track_id: str, liked: bool):
+        def update():
+            client = self._client()
+            if liked:
+                ok = client.users_likes_tracks_add(track_id)
+            else:
+                ok = client.users_likes_tracks_remove(track_id)
+            return bool(ok)
+        return await self._run(update)
+
+    async def playlists(self, limit: int = 100):
+        def load():
+            client = self._client()
+            items = client.users_playlists_list() or []
+            return [self._playlist_data(item) for item in list(items)[:limit]]
+        return await self._run(load)
+
+    async def playlist_tracks(self, uid: str, kind: str, limit: int = 200):
+        def load():
+            client = self._client()
+            playlist = client.users_playlists(int(kind), user_id=int(uid))
+            if playlist is None:
+                return None
+            tracks = self._items(getattr(playlist, "tracks", None))
+            return {
+                "playlist": self._playlist_data(playlist),
+                "items": [self._track_data(track) for track in tracks[:limit]],
+            }
+        return await self._run(load)
+
+    async def create_playlist(self, title: str):
+        def create():
+            client = self._client()
+            playlist = client.users_playlists_create(title.strip(), visibility="private")
+            return self._playlist_data(playlist) if playlist else None
+        return await self._run(create)
+
+    async def add_track_to_playlist(self, uid: str, kind: str, track_id: str, album_id: str, at: int = 0):
+        def add():
+            client = self._client()
+            result = client.users_playlists_insert_track(
+                int(kind), int(track_id), int(album_id), at=max(0, at), user_id=int(uid)
+            )
+            return result is not None
+        return await self._run(add)
+
+    async def _stream_url(self, client, track_id: str):
+        variants = client.tracks_download_info(int(track_id), get_direct_links=False) or []
+        variants = sorted(
+            variants,
+            key=lambda item: (
+                getattr(item, "preview", False),
+                getattr(item, "codec", "") != "mp3",
+                -int(getattr(item, "bitrate_in_kbps", 0) or 0),
+            ),
+        )
+        last_error = None
+        for variant in variants:
+            try:
+                url = variant.get_direct_link()
+                if url:
+                    return url
+            except Exception as exc:
+                last_error = exc
+        if last_error:
+            raise last_error
+        return None
+
+    @staticmethod
+    def _write_m3u(urls):
+        folder = Path(tempfile.gettempdir()) / "AIMP-Music-Hub"
+        folder.mkdir(parents=True, exist_ok=True)
+        cutoff = datetime.now().timestamp() - 86400
+        for old_file in folder.glob("hub-*.m3u8"):
+            try:
+                if old_file.stat().st_mtime < cutoff:
+                    old_file.unlink()
+            except OSError:
+                pass
+        path = folder / f"hub-{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}.m3u8"
+        path.write_text("#EXTM3U\n" + "\n".join(urls) + "\n", encoding="utf-8")
+        return path
+
+    @staticmethod
+    def _send_to_aimp(aimp_path: str, command: str, target: str):
+        executable = Path(aimp_path).expanduser()
+        if not executable.is_file():
+            raise FileNotFoundError(str(executable))
+        subprocess.Popen(
+            [str(executable), command, target],
+            close_fds=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+
+    async def play_in_aimp(self, track_id: str, aimp_path: str, mode: str = "play"):
         def do_play():
+            client = self._client()
+            stream_url = self._stream_url(client, track_id)
+            if not stream_url:
+                return {"ok": False, "message": "Для этого трека Яндекс Музыка не вернула доступный поток."}
+            if mode == "queue":
+                m3u = self._write_m3u([stream_url])
+                self._send_to_aimp(aimp_path, "/QUEUE", str(m3u))
+            else:
+                self._send_to_aimp(aimp_path, "/ADD_PLAY", stream_url)
+            return {"ok": True, "message": "Команда передана в AIMP."}
+        return await asyncio.to_thread(do_play)
+
+    async def send_playlist_to_aimp(self, uid: str, kind: str, aimp_path: str, mode: str = "play", limit: int = 100):
+        def send():
+            client = self._client()
+            playlist = client.users_playlists(int(kind), user_id=int(uid))
+            if playlist is None:
+                return {"ok": False, "message": "Плейлист не найден."}
+            tracks = self._items(getattr(playlist, "tracks", None))[:limit]
+            urls = []
+            failed = 0
+            for entry in tracks:
+                track = getattr(entry, "track", None) or entry
+                track_id = getattr(track, "id", None)
+                if track_id is None:
+                    failed += 1
+                    continue
+                try:
+                    url = self._stream_url(client, str(track_id))
+                    if url:
+                        urls.append(url)
+                    else:
+                        failed += 1
+                except Exception:
+                    failed += 1
+            if not urls:
+                return {"ok": False, "message": "Не удалось получить потоки треков этого плейлиста."}
+            m3u = self._write_m3u(urls)
+            self._send_to_aimp(aimp_path, "/QUEUE" if mode == "queue" else "/ADD_PLAY", str(m3u))
+            return {
+                "ok": True,
+                "queued": len(urls),
+                "skipped": failed,
+                "message": f"В AIMP передано треков: {len(urls)}.",
+            }
+        return await asyncio.to_thread(send)
+
+    async def control_aimp(self, aimp_path: str, command: str):
+        allowed = {
+            "play": "/PLAY", "pause": "/PAUSE", "playpause": "/PLAYPAUSE",
+            "stop": "/STOP", "next": "/NEXT", "prev": "/PREV", "mute": "/MUTE",
+        }
+        if command not in allowed:
+            raise ValueError("Неизвестная команда управления AIMP")
+        def send():
             executable = Path(aimp_path).expanduser()
             if not executable.is_file():
                 raise FileNotFoundError(str(executable))
-
-            client = self._client()
-            variants = client.tracks_download_info(int(track_id), get_direct_links=False) or []
-            if not variants:
-                return {"ok": False, "message": "Для этого трека Яндекс Музыка не вернула доступный поток."}
-
-            # Prefer MP3 and avoid preview variants where possible.
-            variants = sorted(
-                variants,
-                key=lambda item: (
-                    getattr(item, "preview", False),
-                    getattr(item, "codec", "") != "mp3",
-                    -int(getattr(item, "bitrate_in_kbps", 0) or 0),
-                ),
-            )
-            stream_url = None
-            last_error = None
-            for variant in variants:
-                try:
-                    stream_url = variant.get_direct_link()
-                    if stream_url:
-                        break
-                except Exception as exc:
-                    last_error = exc
-            if not stream_url:
-                if last_error:
-                    raise last_error
-                return {"ok": False, "message": "Не удалось получить временную ссылку на поток."}
-
-            # AIMP accepts file/URL objects through /ADD_PLAY. The URL is short-lived;
-            # it is passed straight to AIMP and is never saved by this service.
             subprocess.Popen(
-                [str(executable), "/ADD_PLAY", stream_url],
+                [str(executable), allowed[command]],
                 close_fds=True,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-            return {"ok": True, "message": "Команда воспроизведения передана в AIMP."}
-
-        return await asyncio.to_thread(do_play)
+            return {"ok": True, "command": command}
+        return await asyncio.to_thread(send)
