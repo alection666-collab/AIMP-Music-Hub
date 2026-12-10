@@ -198,7 +198,14 @@ class YandexProvider:
         def load():
             client = self._client()
             result = client.users_likes_tracks()
-            return [self._track_data(track) for track in self._items(result)[:limit]]
+            entries = self._items(result)[:limit]
+            tracks = []
+            for entry in entries:
+                fetch = getattr(entry, "fetch_track", None)
+                track = fetch() if callable(fetch) else entry
+                if track is not None:
+                    tracks.append(self._track_data(track))
+            return tracks
         return await self._run(load)
 
     async def favorite_albums(self, limit: int = 200):
