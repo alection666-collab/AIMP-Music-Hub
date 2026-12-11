@@ -4,6 +4,20 @@ This branch adds an AIMP Music Hub page to AIMP's Options dialog using IAIMPOpti
 
 The Common Utilities menu entry is retained. It first asks AIMP to show the embedded page; if that is unavailable, it opens the default browser as a fallback.
 
+## Automatic local server startup
+
+The plugin can start the existing FastAPI service silently when AIMP loads. It uses the project's existing virtual environment and does not read or modify the `.env` file.
+
+Create `%LOCALAPPDATA%\\AIMP-Music-Hub\\server.ini` with the actual paths on the PC:
+
+```ini
+[Server]
+ProjectPath=C:\\path\\to\\AIMP-Music-Hub
+PythonExe=C:\\path\\to\\AIMP-Music-Hub\\.venv\\Scripts\\python.exe
+```
+
+The plugin checks `http://127.0.0.1:8765/api/health` first. If the service is already responding, it does not start another copy. If the plugin starts the process, it stops that process when AIMP unloads the plugin. A server started manually is left running.
+
 ## Requirements
 - Windows 10/11 x64 and AIMP 5.40 x64
 - Visual Studio 2022 with Desktop development with C++
