@@ -1,43 +1,57 @@
-# AIMP Music Hub — native menu plugin (x64)
+# AIMP Music Hub — embedded options frame (x64)
 
-This is the first native AIMP integration layer for AIMP 5.40 x64. It adds an entry under AIMP's **Common Utilities** menu. Selecting it opens the local companion UI at `http://127.0.0.1:8765`.
+This branch adds an AIMP Music Hub page to AIMP's Options dialog using IAIMPOptionsDialogFrame. The page hosts the local web UI in Microsoft Edge WebView2 at http://127.0.0.1:8765.
 
-The plugin does not contain the Yandex token and does not make network requests. Authentication and Yandex Music API calls remain in the local FastAPI service.
+The Common Utilities menu entry is retained. It first asks AIMP to show the embedded page; if that is unavailable, it opens the default browser as a fallback.
 
-## Build requirements
-
-- Windows 10/11 x64
-- Visual Studio 2022 with **Desktop development with C++**
+## Requirements
+- Windows 10/11 x64 and AIMP 5.40 x64
+- Visual Studio 2022 with Desktop development with C++
 - CMake 3.20+
-- Official AIMP SDK **v5.40** (headers are not included in this repository)
+- AIMP SDK v5.40, Sources/Cpp
+- Microsoft Edge WebView2 Runtime
+- Microsoft.Web.WebView2 NuGet package (native C++ SDK files)
 
-Download the SDK from the [official AIMP SDK page](https://aimp.ru/?cat=sdk&do=download&os=windows). Extract it and locate the `Sources/Cpp` folder containing `apiPlugin.h`.
+## Download WebView2 SDK package
 
-## Build
+Download the stable package from https://www.nuget.org/packages/Microsoft.Web.WebView2/. This branch was prepared against version 1.0.4370.26.
 
-Open PowerShell in the repository root and replace the SDK path below with the real extracted path:
+From the repository root, run in PowerShell:
 
-```powershell
-cmake -S native-plugin -B native-plugin/build -A x64 -DAIMP_SDK_DIR="C:/SDK/AIMP/Sources/Cpp"
-cmake --build native-plugin/build --config Release
-```
+    $PackageVersion = '1.0.4370.26'
+    $PackageRoot = Join-Path $PWD 'native-plugin\packages'
+    $PackageDir = Join-Path $PackageRoot "Microsoft.Web.WebView2.$PackageVersion"
+    $Nupkg = Join-Path $PackageRoot "Microsoft.Web.WebView2.$PackageVersion.nupkg"
+    New-Item -ItemType Directory -Force -Path $PackageRoot | Out-Null
+    Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$PackageVersion/microsoft.web.webview2.$PackageVersion.nupkg" -OutFile $Nupkg
+    New-Item -ItemType Directory -Force -Path $PackageDir | Out-Null
+    Expand-Archive -LiteralPath $Nupkg -DestinationPath $PackageDir -Force
+    Test-Path (Join-Path $PackageDir 'build\native\include\WebView2.h')
+    Test-Path (Join-Path $PackageDir 'build\native\x64\WebView2LoaderStatic.lib')
 
-The output DLL is:
+Both Test-Path commands should return True.
 
-```
-native-plugin/build/Release/AIMP-Music-Hub.dll
-```
+## Configure and build
 
-## Install
+Use the actual AIMP SDK path on this PC. From the repository root:
 
+    $WebView2 = (Resolve-Path 'native-plugin/packages/Microsoft.Web.WebView2.1.0.4370.26').Path
+    cmake -S native-plugin -B native-plugin/build-vs2022 -G 'Visual Studio 17 2022' -A x64 -DAIMP_SDK_DIR='C:/path/to/aimp_sdk_540/Sources/Cpp' -DWEBVIEW2_SDK_DIR="$($WebView2 -replace '\\','/')"
+    cmake --build native-plugin/build-vs2022 --config Release
+
+Output: native-plugin\build-vs2022\Release\AIMP-Music-Hub.dll
+
+## Install and test
 1. Close AIMP.
-2. Create a folder in the AIMP plugins directory, for example `C:\Program Files\AIMP\Plugins\AIMP-Music-Hub\`.
-3. Copy `AIMP-Music-Hub.dll` into that folder.
-4. Start AIMP and enable **AIMP Music Hub** in its plugin manager if it is not enabled automatically.
-5. Start the AIMP Music Hub local service, then use **Common Utilities → AIMP Music Hub — открыть**.
+2. Back up the currently working AIMP-Music-Hub.dll.
+3. Copy the newly built DLL into C:\Program Files\AIMP\Plugins\AIMP-Music-Hub\.
+4. Start AIMP and confirm the plugin is enabled.
+5. Start the local FastAPI service at http://127.0.0.1:8765.
+6. Use Common Utilities → AIMP Music Hub — открыть. The plugin requests AIMP to show its embedded options page; if that fails, it opens the browser fallback.
+7. The page is also available as AIMP Music Hub in AIMP's Options dialog.
 
-Do not copy the DLL into the AIMP folder until it has been built successfully for x64.
+Log file: %TEMP%\AIMP-Music-Hub-plugin.log
 
-## Scope and status
+## Scope and validation
 
-This is a native menu integration, not yet a fully embedded browser panel. AIMP 5.40 exposes its plugin UI through the SDK; a dockable embedded panel requires a separate UI-frame implementation and must be validated against the exact SDK and installed AIMP build. This source is a first native integration target, not a precompiled or tested DLL.
+This is an embedded page in AIMP's Options dialog, not a persistent dockable panel in the main player window. The source has been committed for local compilation and validation; it has not yet been compiled or tested on the target PC. Keep the existing DLL backup until the new build is verified.
