@@ -27,8 +27,7 @@ constexpr wchar_t kHubUrl[] = L"http://127.0.0.1:8765";
 constexpr wchar_t kMenuId[] = L"AIMP_MUSIC_HUB_OPEN";
 constexpr wchar_t kMenuCaption[] = L"AIMP Music Hub — открыть";
 constexpr wchar_t kOptionsName[] = L"AIMP Music Hub";
-constexpr wchar_t kServerUrl[] = L"http://127.0.0.1:8765";
-constexpr wchar_t kHealthPath[] = L"/api/health";
+constexpr wchar_t kServerProbePath[] = L"/";
 
 std::wstring GetServerConfigPath() {
     wchar_t localAppData[MAX_PATH] = {};
@@ -44,7 +43,7 @@ bool IsHubServerAvailable() {
     WinHttpSetTimeouts(session, 350, 350, 500, 500);
     HINTERNET connection = WinHttpConnect(session, L"127.0.0.1", 8765, 0);
     HINTERNET request = connection
-        ? WinHttpOpenRequest(connection, L"GET", kHealthPath, nullptr,
+        ? WinHttpOpenRequest(connection, L"GET", kServerProbePath, nullptr,
                              WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, 0)
         : nullptr;
     bool available = false;
@@ -55,7 +54,7 @@ bool IsHubServerAvailable() {
         DWORD statusSize = sizeof(status);
         if (WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                                 WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize,
-                                WINHTTP_NO_HEADER_INDEX) && status == 200)
+                                WINHTTP_NO_HEADER_INDEX) && status >= 200 && status < 500)
             available = true;
     }
     if (request) WinHttpCloseHandle(request);
@@ -385,7 +384,7 @@ public:
 private:
     void StartLocalServer() {
         if (IsHubServerAvailable()) {
-            LogStage("Local server already available", S_OK);
+            LogStage("Local server already available on root endpoint", S_OK);
             return;
         }
 
@@ -402,27 +401,89 @@ private:
             return;
         }
 
+        wchar_t tempPath[MAX_PATH] = {};
+        DWORD tempLength = GetTempPathW(MAX_PATH, tempPath);
+        if (!tempLength || tempLength >= MAX_PATH) {
+            LogStage("GetTempPath for server log", HRESULT_FROM_WIN32(GetLastError()));
+            return;
+        }
+        std::wstring serverLogPath = tempPath;
+        serverLogPath += L"AIMP-Music-Hub-server.log";
+
+        SECURITY_ATTRIBUTES security{};
+        security.nLength = sizeof(security);
+        security.bInheritHandle = TRUE;
+        HANDLE serverLog = CreateFileW(serverLogPath.c_str(), FILE_APPEND_DATA,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, &security, OPEN_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (serverLog == INVALID_HANDLE_VALUE) {
+            LogStage("Open server output log", HRESULT_FROM_WIN32(GetLastError()));
+            return;
+        }
+
+        HANDLE nullInput = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+            &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+
         std::wstring command = L"\"" + pythonExe +
-            L"\" -m uvicorn app.main:app --host 127.0.0.1 --port 8765";
+            L"\" -u -m uvicorn app.main:app --host 127.0.0.1 --port 8765";
         std::vector<wchar_t> mutableCommand(command.begin(), command.end());
         mutableCommand.push_back(L'\0');
 
         STARTUPINFOW startup{};
         startup.cb = sizeof(startup);
+        startup.dwFlags = STARTF_USESTDHANDLES;
+        startup.hStdOutput = serverLog;
+        startup.hStdError = serverLog;
+        startup.hStdInput = nullInput != INVALID_HANDLE_VALUE ? nullInput : GetStdHandle(STD_INPUT_HANDLE);
+
         PROCESS_INFORMATION process{};
-        if (!CreateProcessW(nullptr, mutableCommand.data(), nullptr, nullptr, FALSE,
-                            CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, nullptr,
-                            projectPath.c_str(), &startup, &process)) {
-            LogStage("Start local server", HRESULT_FROM_WIN32(GetLastError()));
+        BOOL created = CreateProcessW(nullptr, mutableCommand.data(), nullptr, nullptr, TRUE,
+            CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, nullptr, projectPath.c_str(),
+            &startup, &process);
+        DWORD createError = created ? ERROR_SUCCESS : GetLastError();
+        CloseHandle(serverLog);
+        if (nullInput != INVALID_HANDLE_VALUE) CloseHandle(nullInput);
+
+        if (!created) {
+            LogStage("CreateProcess for local server", HRESULT_FROM_WIN32(createError));
             return;
         }
 
         CloseHandle(process.hThread);
         serverProcess_ = process.hProcess;
         serverStartedByPlugin_ = true;
-        LogStage("Start local server", S_OK);
-    }
+        LogStage("Local server process created; waiting for HTTP readiness", S_OK);
 
+        for (int attempt = 0; attempt < 60; ++attempt) {
+            if (IsHubServerAvailable()) {
+                LogStage("Local server ready on http://127.0.0.1:8765/", S_OK);
+                return;
+            }
+
+            DWORD waitResult = WaitForSingleObject(serverProcess_, 250);
+            if (waitResult == WAIT_OBJECT_0) {
+                DWORD exitCode = 0;
+                GetExitCodeProcess(serverProcess_, &exitCode);
+                LogStage("Local server process exited before readiness",
+                         HRESULT_FROM_WIN32(exitCode ? exitCode : ERROR_PROCESS_ABORTED));
+                CloseHandle(serverProcess_);
+                serverProcess_ = nullptr;
+                serverStartedByPlugin_ = false;
+                return;
+            }
+        }
+
+        LogStage("Local server readiness timeout; see %TEMP%\\AIMP-Music-Hub-server.log",
+                 HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+        DWORD exitCode = 0;
+        if (GetExitCodeProcess(serverProcess_, &exitCode) && exitCode == STILL_ACTIVE) {
+            TerminateProcess(serverProcess_, ERROR_TIMEOUT);
+            WaitForSingleObject(serverProcess_, 2000);
+        }
+        CloseHandle(serverProcess_);
+        serverProcess_ = nullptr;
+        serverStartedByPlugin_ = false;
+    }
     void StopLocalServer() {
         if (!serverStartedByPlugin_ || !serverProcess_) return;
         DWORD exitCode = 0;
