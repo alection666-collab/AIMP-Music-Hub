@@ -221,6 +221,7 @@ private:
             nullptr, userData.empty() ? nullptr : userData.c_str(), nullptr,
             Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
                 [this](HRESULT envHr, ICoreWebView2Environment* env) -> HRESULT {
+                    LogStage("Environment callback entered", envHr);
                     if (FAILED(envHr) || !env || !frameHwnd_ || !IsWindow(frameHwnd_)) {
                         LogStage("WebView2 environment", FAILED(envHr) ? envHr : E_FAIL);
                         Release();
@@ -231,11 +232,16 @@ private:
                         frameHwnd_,
                         Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
                             [this](HRESULT result, ICoreWebView2Controller* ctrl) -> HRESULT {
+                                LogStage("Controller callback entered", result);
                                 if (SUCCEEDED(result) && ctrl && frameHwnd_ && IsWindow(frameHwnd_)) {
                                     controller_ = ctrl;
-                                    controller_->get_CoreWebView2(&webView_);
+                                    HRESULT coreHr = controller_->get_CoreWebView2(&webView_);
+                                    LogStage("Get CoreWebView2", coreHr);
+                                    HRESULT visibleHr = controller_->put_IsVisible(TRUE);
+                                    LogStage("Controller visible", visibleHr);
                                     Resize();
                                     if (webView_) LogStage("WebView2 Navigate", webView_->Navigate(kHubUrl));
+                                    else LogStage("WebView2 object missing", E_POINTER);
                                 } else {
                                     LogStage("WebView2 controller", FAILED(result) ? result : E_FAIL);
                                 }
@@ -253,8 +259,11 @@ private:
     void Resize() {
         if (!controller_ || !frameHwnd_) return;
         RECT rc{};
-        GetClientRect(frameHwnd_, &rc);
-        controller_->put_Bounds(rc);
+        if (!GetClientRect(frameHwnd_, &rc)) {
+            LogStage("GetClientRect", HRESULT_FROM_WIN32(GetLastError()));
+            return;
+        }
+        LogStage("WebView put_Bounds", controller_->put_Bounds(rc));
     }
 
     volatile LONG refs_ = 1;
@@ -396,7 +405,7 @@ private:
         std::wstring command = L"\"" + pythonExe +
             L"\" -m uvicorn app.main:app --host 127.0.0.1 --port 8765";
         std::vector<wchar_t> mutableCommand(command.begin(), command.end());
-        mutableCommand.push_back(L'\\0');
+        mutableCommand.push_back(L'\0');
 
         STARTUPINFOW startup{};
         startup.cb = sizeof(startup);
