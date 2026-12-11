@@ -376,10 +376,10 @@ class YandexProvider:
             artist = str(item.get("artist") or "Неизвестный исполнитель")
             title = str(item.get("title") or "Без названия")
             # EXTINF is the standard M3U display metadata understood by AIMP.
-            display_name = f"{artist} - {title}".replace("\\r", " ").replace("\\n", " ")
+            display_name = f"{artist} - {title}".replace("\r", " ").replace("\n", " ")
             lines.extend([f"#EXTINF:-1,{display_name}", url])
         path = folder / f"hub-{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}.m3u8"
-        path.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return path
 
     @staticmethod
