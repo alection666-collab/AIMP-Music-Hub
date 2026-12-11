@@ -357,7 +357,8 @@ class YandexProvider:
         return None
 
     @staticmethod
-    def _write_m3u(urls):
+    def _write_m3u(tracks):
+        """Write stream URLs with EXTINF metadata so AIMP displays track names."""
         folder = Path(tempfile.gettempdir()) / "AIMP-Music-Hub"
         folder.mkdir(parents=True, exist_ok=True)
         cutoff = datetime.now().timestamp() - 86400
@@ -367,8 +368,18 @@ class YandexProvider:
                     old_file.unlink()
             except OSError:
                 pass
+        lines = ["#EXTM3U"]
+        for item in tracks:
+            url = item.get("url")
+            if not url:
+                continue
+            artist = str(item.get("artist") or "Неизвестный исполнитель")
+            title = str(item.get("title") or "Без названия")
+            # EXTINF is the standard M3U display metadata understood by AIMP.
+            display_name = f"{artist} - {title}".replace("\\r", " ").replace("\\n", " ")
+            lines.extend([f"#EXTINF:-1,{display_name}", url])
         path = folder / f"hub-{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}.m3u8"
-        path.write_text("#EXTM3U\n" + "\n".join(urls) + "\n", encoding="utf-8")
+        path.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
         return path
 
     @staticmethod
@@ -388,11 +399,16 @@ class YandexProvider:
             stream_url = self._stream_url(client, track_id)
             if not stream_url:
                 return {"ok": False, "message": "Для этого трека Яндекс Музыка не вернула доступный поток."}
-            if mode == "queue":
-                m3u = self._write_m3u([stream_url])
-                self._send_to_aimp(aimp_path, "/QUEUE", str(m3u))
-            else:
-                self._send_to_aimp(aimp_path, "/ADD_PLAY", stream_url)
+            resolved = client.tracks([int(track_id)]) or []
+            metadata = self._track_data(resolved[0]) if resolved else {
+                "title": "Без названия", "artist": "Неизвестный исполнитель"
+            }
+            m3u = self._write_m3u([{
+                "url": stream_url,
+                "title": metadata.get("title"),
+                "artist": metadata.get("artist"),
+            }])
+            self._send_to_aimp(aimp_path, "/QUEUE" if mode == "queue" else "/ADD_PLAY", str(m3u))
             return {"ok": True, "message": "Команда передана в AIMP."}
         return await asyncio.to_thread(do_play)
 
@@ -415,7 +431,7 @@ class YandexProvider:
                     tracks = self._items(getattr(playlist, "tracks", None)) or tracks
 
             tracks = tracks[:limit]
-            urls = []
+            playlist_entries = []
             failed = 0
             for entry in tracks:
                 track = getattr(entry, "track", None) or entry
@@ -430,20 +446,26 @@ class YandexProvider:
                 try:
                     url = self._stream_url(client, str(track_id))
                     if url:
-                        urls.append(url)
+                        full_tracks = client.tracks([int(track_id)]) or []
+                        metadata = self._track_data(full_tracks[0] if full_tracks else track)
+                        playlist_entries.append({
+                            "url": url,
+                            "title": metadata.get("title"),
+                            "artist": metadata.get("artist"),
+                        })
                     else:
                         failed += 1
                 except Exception:
                     failed += 1
-            if not urls:
+            if not playlist_entries:
                 return {"ok": False, "message": "Не удалось получить потоки треков этого плейлиста."}
-            m3u = self._write_m3u(urls)
+            m3u = self._write_m3u(playlist_entries)
             self._send_to_aimp(aimp_path, "/QUEUE" if mode == "queue" else "/ADD_PLAY", str(m3u))
             return {
                 "ok": True,
-                "queued": len(urls),
+                "queued": len(playlist_entries),
                 "skipped": failed,
-                "message": f"В AIMP передано треков: {len(urls)}.",
+                "message": f"В AIMP передано треков: {len(playlist_entries)}.",
             }
         return await asyncio.to_thread(send)
 
