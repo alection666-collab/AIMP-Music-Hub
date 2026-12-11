@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <shellapi.h>
+#include <winhttp.h>
 #include <wrl.h>
 #include <wrl/event.h>
 #include <WebView2.h>
@@ -9,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "apiPlugin.h"
 #include "apiMenu.h"
@@ -25,6 +27,55 @@ constexpr wchar_t kHubUrl[] = L"http://127.0.0.1:8765";
 constexpr wchar_t kMenuId[] = L"AIMP_MUSIC_HUB_OPEN";
 constexpr wchar_t kMenuCaption[] = L"AIMP Music Hub — открыть";
 constexpr wchar_t kOptionsName[] = L"AIMP Music Hub";
+constexpr wchar_t kServerUrl[] = L"http://127.0.0.1:8765";
+constexpr wchar_t kHealthPath[] = L"/api/health";
+
+std::wstring GetServerConfigPath() {
+    wchar_t localAppData[MAX_PATH] = {};
+    DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
+    if (!n || n >= MAX_PATH) return {};
+    return std::wstring(localAppData) + L"\\AIMP-Music-Hub\\server.ini";
+}
+
+bool IsHubServerAvailable() {
+    HINTERNET session = WinHttpOpen(L"AIMP Music Hub", WINHTTP_ACCESS_TYPE_NO_PROXY,
+                                    WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) return false;
+    WinHttpSetTimeouts(session, 350, 350, 500, 500);
+    HINTERNET connection = WinHttpConnect(session, L"127.0.0.1", 8765, 0);
+    HINTERNET request = connection
+        ? WinHttpOpenRequest(connection, L"GET", kHealthPath, nullptr,
+                             WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, 0)
+        : nullptr;
+    bool available = false;
+    if (request && WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                                     WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+        WinHttpReceiveResponse(request, nullptr)) {
+        DWORD status = 0;
+        DWORD statusSize = sizeof(status);
+        if (WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize,
+                                WINHTTP_NO_HEADER_INDEX) && status == 200)
+            available = true;
+    }
+    if (request) WinHttpCloseHandle(request);
+    if (connection) WinHttpCloseHandle(connection);
+    WinHttpCloseHandle(session);
+    return available;
+}
+
+bool ReadServerConfig(std::wstring& projectPath, std::wstring& pythonExe) {
+    const std::wstring configPath = GetServerConfigPath();
+    if (configPath.empty()) return false;
+    wchar_t project[MAX_PATH] = {};
+    wchar_t python[MAX_PATH] = {};
+    GetPrivateProfileStringW(L"Server", L"ProjectPath", L"", project, MAX_PATH, configPath.c_str());
+    GetPrivateProfileStringW(L"Server", L"PythonExe", L"", python, MAX_PATH, configPath.c_str());
+    projectPath = project;
+    pythonExe = python;
+    return !projectPath.empty() && !pythonExe.empty();
+}
+
 
 void LogStage(const char* stage, HRESULT hr) {
     char path[MAX_PATH] = {};
@@ -219,7 +270,7 @@ public:
     HRESULT WINAPI QueryInterface(REFIID iid, void** object) override {
         if (!object) return E_POINTER;
         *object = nullptr;
-        if (IsEqualIID(iid, IID_IUnknown) || IsEqualIID(iid, IID_IAIMPPlugin))
+        if (IsEqualIID(iid, IID_IUnknown))
             *object = static_cast<IAIMPPlugin*>(this);
         else if (IsEqualIID(iid, IID_IAIMPActionEvent))
             *object = static_cast<IAIMPActionEvent*>(this);
@@ -252,6 +303,7 @@ public:
         LogStage("Initialize entered", S_OK);
         if (!core) return E_INVALIDARG;
         core_ = core; core_->AddRef();
+        StartLocalServer();
 
         optionsFrame_ = new (std::nothrow) HubOptionsFrame(core_);
         if (optionsFrame_) {
@@ -292,6 +344,7 @@ public:
 
     HRESULT WINAPI Finalize() override {
         LogStage("Finalize entered", S_OK);
+        StopLocalServer();
         if (menuItem_) {
             if (core_) core_->UnregisterExtension(menuItem_);
             menuItem_->SetValueAsObject(AIMP_MENUITEM_PROPID_PARENT, nullptr);
@@ -321,12 +374,67 @@ public:
     }
 
 private:
-    ~MusicHubPlugin() = default;
+    void StartLocalServer() {
+        if (IsHubServerAvailable()) {
+            LogStage("Local server already available", S_OK);
+            return;
+        }
+
+        std::wstring projectPath, pythonExe;
+        if (!ReadServerConfig(projectPath, pythonExe)) {
+            LogStage("Local server config missing", HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+            return;
+        }
+
+        const std::wstring appFile = projectPath + L"\\app\\main.py";
+        if (GetFileAttributesW(pythonExe.c_str()) == INVALID_FILE_ATTRIBUTES ||
+            GetFileAttributesW(appFile.c_str()) == INVALID_FILE_ATTRIBUTES) {
+            LogStage("Local server files not found", HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND));
+            return;
+        }
+
+        std::wstring command = L"\"" + pythonExe +
+            L"\" -m uvicorn app.main:app --host 127.0.0.1 --port 8765";
+        std::vector<wchar_t> mutableCommand(command.begin(), command.end());
+        mutableCommand.push_back(L'\\0');
+
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        if (!CreateProcessW(nullptr, mutableCommand.data(), nullptr, nullptr, FALSE,
+                            CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, nullptr,
+                            projectPath.c_str(), &startup, &process)) {
+            LogStage("Start local server", HRESULT_FROM_WIN32(GetLastError()));
+            return;
+        }
+
+        CloseHandle(process.hThread);
+        serverProcess_ = process.hProcess;
+        serverStartedByPlugin_ = true;
+        LogStage("Start local server", S_OK);
+    }
+
+    void StopLocalServer() {
+        if (!serverStartedByPlugin_ || !serverProcess_) return;
+        DWORD exitCode = 0;
+        if (GetExitCodeProcess(serverProcess_, &exitCode) && exitCode == STILL_ACTIVE) {
+            TerminateProcess(serverProcess_, 0);
+            WaitForSingleObject(serverProcess_, 3000);
+            LogStage("Stop local server", S_OK);
+        }
+        CloseHandle(serverProcess_);
+        serverProcess_ = nullptr;
+        serverStartedByPlugin_ = false;
+    }
+
+    ~MusicHubPlugin() { StopLocalServer(); }
     volatile LONG refs_ = 1;
     IAIMPCore* core_ = nullptr;
     IAIMPServiceMenuManager* menuManager_ = nullptr;
     IAIMPMenuItem* menuItem_ = nullptr;
     HubOptionsFrame* optionsFrame_ = nullptr;
+    HANDLE serverProcess_ = nullptr;
+    bool serverStartedByPlugin_ = false;
 };
 } // namespace
 
